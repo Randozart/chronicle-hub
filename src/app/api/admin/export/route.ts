@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import clientPromise from '@/engine/database';
 import { verifyWorldAccess } from '@/engine/accessControl';
+import { portableArtSchema, portableAssetPrefix, type WorldArt } from '@/engine/portableWorld';
 
 const DB_NAME = process.env.MONGODB_DB_NAME || 'chronicle-hub-db';
 
@@ -35,7 +36,29 @@ export async function GET(request: NextRequest) {
             .project({ _id: 0 })
             .toArray();
 
+        const imageUrls = new Set<string>(
+            Object.values(worldDoc.content?.images ?? {}).flatMap(image =>
+                image && typeof image === 'object' && 'url' in image && typeof image.url === 'string'
+                    ? [image.url] : []),
+        );
+        const artUrls = [...imageUrls].filter(url => url.startsWith(portableAssetPrefix));
+        const hashes = artUrls.map(url => url.slice(portableAssetPrefix.length));
+        const assets = hashes.length
+            ? await db.collection<WorldArt>('worldArt').find({ _id: { $in: hashes } }).toArray()
+            : [];
+        if (assets.length !== hashes.length) {
+            return NextResponse.json({ error: 'A packaged image is missing.' }, { status: 409 });
+        }
+        const svg = Object.fromEntries(assets.map(asset => [portableAssetPrefix + asset._id, asset.svg]));
+        const portableArt = { version: 1, svg };
+        const selfContained = artUrls.length > 0 &&
+            [...imageUrls].every(url => url.startsWith(portableAssetPrefix) || url.startsWith('https://'));
+        if (selfContained && !portableArtSchema.safeParse(portableArt).success) {
+            return NextResponse.json({ error: 'Portable artwork exceeds package limits.' }, { status: 413 });
+        }
+
         const exportData = {
+            ...(selfContained ? { portableArt } : {}),
             metadata: {
                 version: "2.0", 
                 exportDate: new Date().toISOString(),
@@ -45,6 +68,7 @@ export async function GET(request: NextRequest) {
                 ...worldDoc,
                 // Ensure the content object structure is explicitly defined for JSON readability
                 content: {
+                    ...worldDoc.content,
                     qualities: worldDoc.content?.qualities || {},
                     locations: worldDoc.content?.locations || {},
                     decks: worldDoc.content?.decks || {},

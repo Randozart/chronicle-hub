@@ -24,7 +24,7 @@ export default function DataManagement({ storyId }: { storyId: string }) {
     const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (!e.target.files?.[0]) return;
         
-        if (!confirm("WARNING: This will overwrite existing settings. This action cannot be undone. Are you sure?")) {
+        if (!confirm("This replaces world settings and updates storylets and cards. Export a backup first. Import into this world?")) {
             e.target.value = ''; 
             return;
         }
@@ -94,7 +94,7 @@ export default function DataManagement({ storyId }: { storyId: string }) {
     return (
         <div className="special-field-group" style={{ borderColor: '#555'}}>
             <label className="special-label" style={{ color: 'var(--tool-text-main)' }}>Data Management</label>
-            <p className="special-desc">Backup your world or import data from another source.</p>
+            <p className="special-desc">Export a world backup or import a JSON package. Portable packages can include artwork.</p>
             
             <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem', alignItems: 'center' }}>
                 <button onClick={handleExport} className="save-btn" >

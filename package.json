@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "typecheck": "next typegen && tsc --noEmit --incremental false",
     "start": "next start",
     "lint": "eslint",
     "validate:composer": "bash scripts/validate-image-composer.sh"

@@ -18,6 +18,7 @@ export async function proxy(req: NextRequest) {
         pathname.startsWith('/_next') || 
         pathname.startsWith('/images') || 
         pathname.startsWith('/uploads') ||
+        pathname.startsWith('/api/world-art/') ||
         pathname.startsWith('/themes') ||
         pathname === '/favicon.ico' ||
         pathname === '/logo-w.svg' ||

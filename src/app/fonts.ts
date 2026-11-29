@@ -2,7 +2,6 @@ import {
   Inter,
   Montserrat,
   Roboto_Slab,
-  Merriweather,
   EB_Garamond,
   Crimson_Text,
   Fira_Code,
@@ -22,6 +21,7 @@ import {
   Poppins,
   Comic_Neue,
 } from "next/font/google";
+import "./font-files/merriweather.css";
 export const fontInter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 export const fontMontserrat = Montserrat({ subsets: ['latin'], variable: '--font-montserrat' });
 export const fontJosefin = Josefin_Sans({ subsets: ['latin'], variable: '--font-josefin' });
@@ -31,7 +31,6 @@ export const fontPoppins = Poppins({ weight: ["400", "600"], subsets: ['latin'],
 export const fontComicNeue = Comic_Neue({ weight: ["400", "700"], subsets: ['latin'], variable: '--font-comic-neue' });
 export const fontGaramond = EB_Garamond({ subsets: ['latin'], variable: '--font-garamond' });
 export const fontCrimson = Crimson_Text({ weight: ["400", "600"], subsets: ['latin'], variable: '--font-crimson-text' });
-export const fontMerriweather = Merriweather({ weight: ["400", "700"], subsets: ['latin'], variable: '--font-merriweather' });
 export const fontRobotoSlab = Roboto_Slab({ subsets: ['latin'], variable: '--font-roboto-slab' });
 export const fontCormorant = Cormorant_Garamond({ weight: ["400", "700"], subsets: ['latin'], variable: '--font-cormorant' });
 export const fontImFell = IM_Fell_English({ weight: "400", subsets: ['latin'], variable: '--font-im-fell' });
@@ -54,7 +53,6 @@ export const fontVariables = [
     fontComicNeue.variable,
     fontGaramond.variable,
     fontCrimson.variable,
-    fontMerriweather.variable,
     fontRobotoSlab.variable,
     fontCormorant.variable,
     fontImFell.variable,

@@ -1,6 +1,6 @@
 # --- Stage 1: Builder ---
 # Use the full Node.js image to build the app
-FROM node:20-alpine AS builder
+FROM node:22.23.2-alpine AS builder
 WORKDIR /app
 
 # --- FIX: Copy package-lock.json instead of yarn.lock ---
@@ -15,11 +15,11 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 
 # Build the Next.js application for standalone output
-RUN npm run build
+RUN npm run typecheck && npm run build
 
 # --- Stage 2: Production ---
 # Use a minimal, non-root image for the final stage
-FROM node:20-alpine
+FROM node:22.23.2-alpine
 
 WORKDIR /app
 
