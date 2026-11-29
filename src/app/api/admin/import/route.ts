@@ -165,6 +165,7 @@ export async function POST(request: NextRequest) {
         const currentUserId = (session.user as any).id;
 
         const formData = await request.formData();
+        const repairArtwork = formData.get('repairArtwork') === 'true';
         const file = formData.get('file') as File;
         const targetStoryId = formData.get('storyId') as string;
         
@@ -198,9 +199,12 @@ export async function POST(request: NextRequest) {
         }
         
         const data = result.data;
+        if (repairArtwork && !data.portableArt) {
+            return NextResponse.json({ error: 'Artwork repair requires a portable JSON package.' }, { status: 400 });
+        }
         let portable: ReturnType<typeof preparePortableArt> | undefined;
         try {
-            if (data.portableArt) portable = preparePortableArt(data.portableArt, data.world.content.images);
+            if (data.portableArt) portable = preparePortableArt(data.portableArt, data.world.content.images, repairArtwork);
         } catch (error) {
             return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid portable artwork' }, { status: 400 });
         }
@@ -212,7 +216,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Import requires the target world owner.' }, { status: 403 });
         }
         if (portable) {
-            if (target.published || target.settings?.publicationStatus !== 'private') {
+            if (!repairArtwork && (target.published || target.settings?.publicationStatus !== 'private')) {
                 return NextResponse.json({ error: 'Set the target world to private before importing a portable package.' }, { status: 409 });
             }
             for (const entries of [data.storylets, data.opportunities]) {
@@ -229,6 +233,42 @@ export async function POST(request: NextRequest) {
         }
 
         // 1. World Config Update
+        if (repairArtwork && portable) {
+            const existing = z.record(z.string(), z.object({ url: z.string() }).passthrough())
+                .parse(target.content?.images ?? {});
+            let repaired = 0;
+            const images = Object.fromEntries(Object.entries(existing).map(([id, image]) => {
+                const replacement = portable.repairImageUrl(id, image.url);
+                if (replacement === image.url) return [id, image];
+                repaired++;
+                return [id, { ...image, url: replacement }];
+            }));
+            const sourceCover = data.world.settings.coverImage ?? data.world.coverImage;
+            const coverImage = portable.repairCoverUrl(data.world.coverImage ?? sourceCover, target.coverImage);
+            const settingsCover = portable.repairCoverUrl(sourceCover, target.settings?.coverImage);
+            if (repaired || coverImage !== target.coverImage || settingsCover !== target.settings?.coverImage) {
+                const update = await worlds.updateOne(
+                    {
+                        _id: target._id,
+                        ownerId: currentUserId,
+                        'content.images': target.content?.images,
+                        coverImage: target.coverImage ?? null,
+                        'settings.coverImage': target.settings?.coverImage ?? null,
+                    },
+                    { $set: {
+                        'content.images': images,
+                        ...(coverImage !== target.coverImage ? { coverImage } : {}),
+                        ...(settingsCover !== target.settings?.coverImage ? { 'settings.coverImage': settingsCover } : {}),
+                    } },
+                );
+                if (update.matchedCount !== 1) {
+                    return NextResponse.json({ error: 'Artwork changed during repair. Refresh and try again.' }, { status: 409 });
+                }
+                revalidateTag(`world-${targetStoryId}`, { expire: 0 });
+            }
+            return NextResponse.json({ success: true, message: `Repaired ${repaired} image references.` });
+        }
+
         const { worldId, _id, ownerId, collaborators, ...safeWorldData } = data.world;
         const preserveText = portable !== undefined;
 

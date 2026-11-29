@@ -4,6 +4,7 @@ import { useToast } from "@/providers/ToastProvider";
 
 export default function DataManagement({ storyId }: { storyId: string }) {
     const [isImporting, setIsImporting] = useState(false);
+    const [repairArtwork, setRepairArtwork] = useState(false);
     const [deletionDate, setDeletionDate] = useState<string | null>(null);
     const { showToast } = useToast();
 
@@ -24,7 +25,10 @@ export default function DataManagement({ storyId }: { storyId: string }) {
     const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (!e.target.files?.[0]) return;
         
-        if (!confirm("This replaces world settings and updates storylets and cards. Export a backup first. Import into this world?")) {
+        const message = repairArtwork
+            ? "Repair matching artwork from this package?"
+            : "This replaces world settings and updates storylets and cards. Export a backup first. Import into this world?";
+        if (!confirm(message)) {
             e.target.value = ''; 
             return;
         }
@@ -34,6 +38,7 @@ export default function DataManagement({ storyId }: { storyId: string }) {
         const formData = new FormData();
         formData.append('file', file);
         formData.append('storyId', storyId);
+        if (repairArtwork) formData.append('repairArtwork', 'true');
 
         try {
             const res = await fetch('/api/admin/import', {
@@ -43,7 +48,7 @@ export default function DataManagement({ storyId }: { storyId: string }) {
             const data = await res.json();
             
             if (res.ok) {
-                showToast("Import Successful!", "success");
+                showToast(data.message || "Import Successful!", "success");
                 setTimeout(() => window.location.reload(), 1000);
             } else {
                 showToast(`Import Failed: ${data.error}`, "error");
@@ -117,6 +122,12 @@ export default function DataManagement({ storyId }: { storyId: string }) {
                     />
                 </div>
             </div>
+
+            <label style={{ display: 'block', marginTop: '0.75rem' }}>
+                <input type="checkbox" checked={repairArtwork} disabled={isImporting}
+                    onChange={event => setRepairArtwork(event.target.checked)} />
+                {' Repair artwork only'}
+            </label>
 
             <div style={{ marginTop: '2rem', borderTop: '1px solid var(--tool-border)', paddingTop: '1.5rem' }}>
                 <h4 style={{ color: 'var(--danger-color)', margin: '0 0 0.5rem 0', textTransform: 'uppercase', fontSize: '0.8rem' }}>Danger Zone</h4>
