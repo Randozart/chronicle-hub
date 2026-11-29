@@ -146,7 +146,7 @@ export default function CharacterSheet({ qualities, equipment, qualityDefs, sett
                             <div className="quality-header">
                                 <div className="quality-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                     {showIcons && q.image && imageLibrary && (
-                                        <div style={{ width: '18px', height: '18px', flexShrink: 0, borderRadius: '2px', overflow: 'hidden' }}>
+                                        <div style={{ width: '36px', height: '36px', flexShrink: 0, borderRadius: '2px', overflow: 'hidden' }}>
                                             <GameImage 
                                                 code={q.image} 
                                                 imageLibrary={imageLibrary} 

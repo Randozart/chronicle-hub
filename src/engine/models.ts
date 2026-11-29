@@ -159,6 +159,8 @@ export interface QualityDefinition extends VersionedEntity {
 
 export interface CharCreateRule {
     type: 'string' | 'static' | 'label_select' | 'image_select' | 'labeled_image_select' | 'header';
+    /** Optional image-library IDs keyed by the value saved for each choice. */
+    choiceImages?: Record<string, string>;
     rule: string;
     visible: boolean;
     readOnly: boolean;

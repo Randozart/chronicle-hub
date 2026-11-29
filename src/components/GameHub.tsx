@@ -497,7 +497,11 @@ export default function GameHub(props: GameHubProps) {
                     );
                     const autofire = findEligibleAutofire(guestEngine, props.storyletDefs, parsed.currentLocationId);
                     if (autofire && !parsed.currentStoryletId) {
-                        showEvent(autofire.id);
+                        // Select the loaded definition directly: showEvent still
+                        // captures the previous character until React commits.
+                        setEventSource('story');
+                        setActiveResolution(null);
+                        setActiveEvent(autofire);
                     }
                 } catch (e) { console.error("Guest load error", e); }
             }

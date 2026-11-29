@@ -180,7 +180,8 @@ export default function CreationForm({ storyId, rules, qualityDefs, imageLibrary
                 if (data.character && data.character.characterId.startsWith('guest_')) {
                     localStorage.setItem(`chronicle_guest_${storyId}`, JSON.stringify(data.character));
                 }
-                router.push(`/play/${storyId}`);
+                const playtest = new URLSearchParams(window.location.search).get('playtest') === 'true';
+                router.push(`/play/${storyId}${playtest ? '?playtest=true' : ''}`);
             } else {
                 setError('Creation failed. Please try again.');
                 setIsSubmitting(false);
@@ -229,7 +230,8 @@ export default function CreationForm({ storyId, rules, qualityDefs, imageLibrary
                 
                 {options.map(opt => {
                     const isSelected = choices[qid] === opt.val;
-                    const hasImage = ruleObj.type !== 'label_select' && imageLibrary[opt.val]; 
+                    const imageCode = ruleObj.choiceImages?.[opt.val] || opt.val;
+                    const hasImage = ruleObj.type !== 'label_select' && imageLibrary[imageCode];
                     return (
                         <div 
                             key={opt.val} 
@@ -245,7 +247,7 @@ export default function CreationForm({ storyId, rules, qualityDefs, imageLibrary
                             {hasImage ? (
                                 <div style={{ padding: '0.5rem' }}>
                                     <div style={{ width: '100%', aspectRatio: aspectRatio, borderRadius: '4px', overflow: 'hidden', marginBottom: '0.5rem' }}>
-                                        <GameImage code={opt.val} imageLibrary={imageLibrary} type="icon" className="w-full h-full object-cover" />
+                                        <GameImage code={imageCode} imageLibrary={imageLibrary} type="icon" className="w-full h-full object-cover" />
                                     </div>
                                     {ruleObj.type === 'labeled_image_select' && (
                                         <div style={{ fontSize: '0.85rem', color: isSelected ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: 'bold' }}>{opt.label}</div>
@@ -307,7 +309,8 @@ export default function CreationForm({ storyId, rules, qualityDefs, imageLibrary
                     const selectedOpt = options.find(o => o.val === currentVal);
                     
                     displayLabel = selectedOpt ? selectedOpt.label : currentVal;
-                    if (imageLibrary[currentVal]) displayImage = currentVal;
+                    const imageCode = ruleObj.choiceImages?.[currentVal] || currentVal;
+                    if (imageLibrary[imageCode]) displayImage = imageCode;
                 }
 
                 return (
