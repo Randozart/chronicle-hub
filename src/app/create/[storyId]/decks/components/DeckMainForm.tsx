@@ -173,19 +173,18 @@ export default function DeckMainForm({ initialData, onSave, onDelete, onDuplicat
                         />
                     </div>
                     <div className="form-group">
-                        <label className="form-label">Draw Mode</label>
-                        <select 
-                            value={form.draw_mode || 'single'} 
-                            onChange={e => handleChange('draw_mode', e.target.value)} 
-                            className="form-select"
-                            style={{ height: '40px' }}
-                        >
-                            <option value="single">One card per draw</option>
-                            <option value="fill_hand">Deal to fill open slots</option>
-                        </select>
+                        <label className="toggle-label" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                            <input
+                                type="checkbox"
+                                checked={form.draw_mode === 'fill_hand'}
+                                onChange={e => handleChange('draw_mode', e.target.checked ? 'fill_hand' : 'single')}
+                            />
+                            Deal to fill open hand slots
+                        </label>
                         <p className="special-desc">
-                            Deal mode charges the draw cost once and fills every open hand slot,
-                            up to the number of eligible cards. Held cards are kept.
+                            When enabled, one draw charges the draw cost once and fills every open hand slot,
+                            up to the number of eligible cards. Held cards are kept. When disabled, each draw
+                            adds one card.
                         </p>
                     </div>
                 </div>
