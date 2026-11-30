@@ -1246,7 +1246,18 @@ export default function GameHub(props: GameHubProps) {
                     );
                 })()}
 
-                {showMap && <MapModal currentLocationId={character.currentLocationId} locations={props.locations} regions={props.regions} imageLibrary={props.imageLibrary} qualities={character.qualities} onTravel={handleTravel} onClose={() => setShowMap(false)} />}
+                {showMap && (
+                    <MapModal
+                        currentLocationId={character.currentLocationId}
+                        locations={props.locations}
+                        regions={props.regions}
+                        imageLibrary={props.imageLibrary}
+                        evaluateCondition={condition => renderEngine.evaluateCondition(condition)}
+                        evaluateText={value => renderEngine.evaluateText(value)}
+                        onTravel={handleTravel}
+                        onClose={() => setShowMap(false)}
+                    />
+                )}
 
                 <AudioSettingsModal isOpen={showAudioSettings} onClose={() => setShowAudioSettings(false)} />
                 
