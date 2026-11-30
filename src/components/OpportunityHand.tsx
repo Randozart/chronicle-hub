@@ -52,8 +52,9 @@ export default function OpportunityHand({
     
     const isButtonDisabled = isLoading || isHandFull || (!cardsAvailable && !isEmpty); 
     
-    let buttonText = "Draw a Card";
-    if (isLoading) buttonText = "Drawing...";
+    const isDealMode = deckDef?.draw_mode === 'fill_hand';
+    let buttonText = isDealMode ? "Deal Cards" : "Draw a Card";
+    if (isLoading) buttonText = isDealMode ? "Dealing..." : "Drawing...";
     else if (isHandFull) buttonText = `Hand Full (${hand.length}/${handSize})`;
     else if (isEmpty) buttonText = "Refilling...";
     else if (!cardsAvailable) buttonText = "No Cards Available";
@@ -352,6 +353,7 @@ export default function OpportunityHand({
                     className="deck-button" 
                     onClick={handleDrawInteraction} 
                     disabled={isButtonDisabled} 
+                    title={isDealMode ? 'One action fills every open hand slot.' : undefined}
                     style={isButtonDisabled ? { opacity: 0.5, cursor: 'not-allowed', background: '#444' } : {}}
                 >
                     {buttonText}

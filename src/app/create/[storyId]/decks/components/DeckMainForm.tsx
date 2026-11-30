@@ -172,6 +172,22 @@ export default function DeckMainForm({ initialData, onSave, onDelete, onDuplicat
                             qualityDefs={qualityDefs}
                         />
                     </div>
+                    <div className="form-group">
+                        <label className="form-label">Draw Mode</label>
+                        <select 
+                            value={form.draw_mode || 'single'} 
+                            onChange={e => handleChange('draw_mode', e.target.value)} 
+                            className="form-select"
+                            style={{ height: '40px' }}
+                        >
+                            <option value="single">One card per draw</option>
+                            <option value="fill_hand">Deal to fill open slots</option>
+                        </select>
+                        <p className="special-desc">
+                            Deal mode charges the draw cost once and fills every open hand slot,
+                            up to the number of eligible cards. Held cards are kept.
+                        </p>
+                    </div>
                 </div>
                 <div style={{ marginTop: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <span style={{ fontSize: '0.75rem', color: 'var(--tool-text-dim)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Audio</span>

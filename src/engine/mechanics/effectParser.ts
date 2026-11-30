@@ -4,6 +4,7 @@ import { EngineContext } from './types';
 import { getCandidateIds, parseCollectionArgs } from '../scribescript/macros'; 
 import { changeQuality, createNewQuality, batchChangeQuality } from './qualityOperations';
 import { parseAndQueueTimerInstruction } from './scheduler';
+import { equipItem } from '../equipmentRules';
 
 function splitEffectsString(str: string): string[] {
     const result: string[] = [];
@@ -179,6 +180,23 @@ export function parseAndApplyEffects(
                 } else {
                     createNewQuality(ctx, newId, finalVal, templateId, props);
                 }
+            }
+        }
+        else if (command.startsWith('%equip')) {
+            // %equip[item_id; slot] — slot is optional and defaults to the item's
+            // first authored category. Explicit story effects replace the slot.
+            const equipMatch = command.match(/^%equip\[([^\]]+)\]$/);
+            if (equipMatch) {
+                const [rawItem, rawSlot] = equipMatch[1].split(';').map(part => part.trim());
+                const result = equipItem(ctx, rawItem, rawSlot || undefined);
+                if (result.ok) {
+                    ctx.executedEffectsLog.push(`[EXECUTE] Equip: ${rawItem} -> ${result.slot}`);
+                } else {
+                    ctx.errors.push(result.error || 'Equip failed.');
+                    ctx.executedEffectsLog.push(`[ERROR] Equip: ${result.error}`);
+                }
+            } else {
+                ctx.errors.push('Malformed equip macro. Use %equip[item; slot].');
             }
         }
         else if (command.startsWith('%unequip')) {

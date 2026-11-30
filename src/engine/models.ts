@@ -340,6 +340,8 @@ export interface DeckDefinition extends VersionedEntity {
     timer?: string; 
     draw_cost?: string; 
     hand_size: string; 
+    /** 'single' (default) draws one card per request; 'fill_hand' deals to fill open slots. */
+    draw_mode?: 'single' | 'fill_hand';
     deck_size?: string; 
     ordering?: number; 
     card_style?: 'default' | 'cards' | 'rows' | 'scrolling';
@@ -519,6 +521,10 @@ export interface CharacterDocument {
     deckCharges: Record<string, number>;
     lastDeckUpdate: Record<string, Date>;
     lastActionTimestamp?: Date;
+    /** Monotonic draw counter used for optimistic concurrency on deck draws. */
+    drawVersion?: number;
+    /** Replay guard: repeating the same request id returns current state without charging. */
+    lastDrawRequestId?: string;
     equipment: Record<string, string | null>;
     pendingEvents?: PendingEvent[];
     acknowledgedMessages?: string[];

@@ -443,6 +443,12 @@ export default function StoryletsDocs() {
                     <p className="docs-p" style={{fontSize: '0.9rem'}}>
                         In the Decks tab, create a deck called <code>travel_events</code> with hand size 3.
                     </p>
+                    <p className="docs-p" style={{fontSize: '0.9rem'}}>
+                        <strong>Draw Mode:</strong> the default draws one card per request and charges once per card.
+                        Choose <code>Deal to fill open slots</code> for StoryNexus-style hands: one draw charges once,
+                        keeps held cards, and deals distinct eligible cards into every open slot. If fewer eligible
+                        cards exist than open slots, the deal fills what it can.
+                    </p>
 
                     <h4 className="docs-h4">Step 2: Create the Opportunity</h4>
                     <ul className="docs-list" style={{fontSize: '0.9rem'}}>

@@ -488,14 +488,51 @@ export const getOrCreateCharacter = async (
 
 export const saveCharacterState = async (character: CharacterDocument): Promise<boolean> => {
     const { userId, storyId, characterId, ...data } = character;
+    void storyId;
     if (!characterId) return false;
     const client = await clientPromise;
     const db = client.db(DB_NAME);
+    // Draw concurrency fields belong to the draw route. Ordinary saves must not
+    // reset them from a possibly stale character snapshot.
+    delete data.drawVersion;
+    delete data.lastDrawRequestId;
     await db.collection(COLLECTION_NAME).updateOne(
         { characterId, userId }, 
         { $set: data }
     );
     return true;
+};
+
+/**
+ * Save a deck draw only if no other draw changed the character since it was
+ * read. Returns false on a version conflict so the route can respond 409
+ * instead of overspending actions or exceeding hand capacity.
+ */
+export const saveCharacterStateIfUnchanged = async (
+    character: CharacterDocument,
+    expectedDrawVersion?: number,
+): Promise<boolean> => {
+    const { userId, storyId, characterId, ...data } = character;
+    void storyId;
+    if (!characterId) return false;
+    delete data.drawVersion;
+
+    const filter: {
+        characterId: string;
+        userId: string;
+        drawVersion?: number | { $exists: boolean };
+    } = { characterId, userId };
+    filter.drawVersion = expectedDrawVersion === undefined
+        ? { $exists: false }
+        : expectedDrawVersion;
+
+    const client = await clientPromise;
+    const db = client.db(DB_NAME);
+    const result = await db.collection(COLLECTION_NAME).updateOne(
+        filter,
+        { $set: { ...data, drawVersion: (expectedDrawVersion ?? 0) + 1 } },
+    );
+    return result.matchedCount > 0;
 };
 
 export const regenerateActions = async (character: CharacterDocument): Promise<CharacterDocument> => {
