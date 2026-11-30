@@ -197,7 +197,7 @@ export default function LocationStorylets({
                                 )}                                 
                                 <div className="card-text">
                                      <h3><FormattedText text={evaluatedName} inline /></h3>
-                                     {evaluatedShort && layoutStyle !== 'tarot' && <div><FormattedText text={evaluatedShort} /></div>}
+                                     {evaluatedShort && <div className="card-summary"><FormattedText text={evaluatedShort} /></div>}
                                      {lockReason && (
                                          <div className="option-locked-reason" style={{ fontSize: '0.75rem', color: 'var(--danger-color)', marginTop: '5px', background: 'rgba(0,0,0,0.5)', padding: '2px 4px', borderRadius: '3px' }}>
                                              {lockReason}

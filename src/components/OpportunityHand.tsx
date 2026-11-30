@@ -337,7 +337,7 @@ export default function OpportunityHand({
                                         {card.image_code && (
                                             <GameImage code={card.image_code} imageLibrary={imageLibrary} type="storylet" alt={evaluatedName} className="card-image" settings={settings} evaluateText={(text) => engine.evaluateText(text, { qid: card.id, state: qualities[card.id] })} />
                                         )}                                       
-                                        <div className="card-text"><h3><FormattedText text={evaluatedName} inline/></h3>{evaluatedShort && layoutStyle !== 'tarot' && <div><FormattedText text={evaluatedShort} /></div>}</div>
+                                        <div className="card-text"><h3><FormattedText text={evaluatedName} inline/></h3>{evaluatedShort && <div className="card-summary"><FormattedText text={evaluatedShort} /></div>}</div>
                                     {layoutStyle === 'images-only' && <div className="image-only-overlay"><FormattedText text={evaluatedName} /></div>}
                                 </button>
                                 {renderDiscardBtn(card)}

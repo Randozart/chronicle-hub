@@ -251,8 +251,14 @@
     padding: 0.5rem;
 }
 
-.card-container.mode-tarot .card-text p {
-    display: none;
+.card-container.mode-tarot .card-text:has(.card-summary) {
+    flex: 0 0 auto;
+    gap: 0.3rem;
+}
+
+.card-container.mode-tarot .card-summary p {
+    display: block;
+    overflow-wrap: anywhere;
 }
 .inventory-grid {
     display: grid;
