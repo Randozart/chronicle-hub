@@ -269,10 +269,23 @@ export default function GameHub(props: GameHubProps) {
         if (isLoading || !character) return;
         setIsLoading(true);
         try {
-            const response = await fetch('/api/deck/draw', { 
-                method: 'POST',
-                body: JSON.stringify({ storyId: props.storyId, characterId: character.characterId, deckId, guestState: isGuestMode ? character : undefined }) 
+            const requestId = globalThis.crypto?.randomUUID?.()
+                ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            const body = JSON.stringify({
+                storyId: props.storyId,
+                characterId: character.characterId,
+                deckId,
+                requestId,
+                guestState: isGuestMode ? character : undefined,
             });
+            let response: Response;
+            try {
+                response = await fetch('/api/deck/draw', { method: 'POST', body });
+            } catch {
+                // A lost response may still have committed. Reuse the same id so
+                // the server can replay instead of charging again.
+                response = await fetch('/api/deck/draw', { method: 'POST', body });
+            }
             const data = await response.json();
             if (data.success) {
                 const newCards = (data.hand || []) as Opportunity[];
@@ -290,7 +303,9 @@ export default function GameHub(props: GameHubProps) {
                     opportunityHands: { ...(prev.opportunityHands || {}), [deckId]: newCards.map(c => c.id) },
                     qualities: data.newQualities || prev.qualities,
                     deckCharges: data.newCharges || prev.deckCharges,
-                    currentStoryletId: data.currentStoryletId || prev.currentStoryletId
+                    currentStoryletId: data.currentStoryletId || prev.currentStoryletId,
+                    drawVersion: data.drawVersion ?? prev.drawVersion,
+                    lastDrawRequestId: data.lastDrawRequestId ?? prev.lastDrawRequestId
                 } : null);
 
                 // If a card was auto-played (play_on_draw), show it immediately

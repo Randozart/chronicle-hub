@@ -574,6 +574,32 @@ export default function MacrosPage() {
                     These macros allow storylet effects to directly manipulate a character&apos;s equipped items.
                 </p>
 
+                <h3 className="docs-h3"><code>%equip</code></h3>
+                <p className="docs-p">
+                    <strong>Equips an owned Equipable into a slot.</strong> The slot is optional and defaults to the item&apos;s first authored category.
+                    A story effect replaces whatever occupies the target slot. The macro validates that the item is an Equipable, that an unequipped copy is owned,
+                    that the slot is allowed by the item, that the slot is declared in the world&apos;s equipment categories, and that the slot is unlocked.
+                </p>
+                <div className="docs-syntax-box">
+                    <code className="docs-code">{`{%equip[ ITEM_ID ; SLOT_NAME ]}`}</code>
+                </div>
+                <div className="docs-pre">
+                    <span style={{color:'var(--text-muted)'}}>{'// Equip into the item\'s first authored slot.'}</span>
+                    <br/>
+                    <code className="docs-code">{`{%equip[cursed_sword]}`}</code>
+                    <br/><br/>
+                    <span style={{color:'var(--text-muted)'}}>{'// Equip a second owned ring into ring_2.'}</span>
+                    <br/>
+                    <code className="docs-code">{`{%equip[signet_ring; ring_2]}`}</code>
+                    <br/><br/>
+                    <span style={{color:'var(--text-muted)'}}>{'// Both arguments accept ScribeScript.'}</span>
+                    <br/>
+                    <code className="docs-code">{`{%equip[{ $reward_item }; main_hand]}`}</code>
+                </div>
+                <p className="docs-p">
+                    Story effects intentionally bypass a location&apos;s <code>lock_equipment</code> flag, which only gates the manual equipment UI.
+                </p>
+
                 <h3 className="docs-h3"><code>%unequip</code></h3>
                 <p className="docs-p"><strong>Removes any item equipped in the specified slot.</strong> Also clears all numbered variants of that slot (e.g. unequipping <code>ring</code> also clears <code>ring_2</code>, <code>ring_3</code>, etc.).</p>
                 <div className="docs-syntax-box">

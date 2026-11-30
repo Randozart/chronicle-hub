@@ -1,17 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
-import { getCharacter, saveCharacterState, regenerateActions } from '@/engine/characterService';
+import { getCharacter, saveCharacterState, saveCharacterStateIfUnchanged, regenerateActions } from '@/engine/characterService';
 import { getContent, getStorylets } from '@/engine/contentCache';
-import { drawCards, maybeAutoPlayCard } from '@/engine/deckService';
+import { applyDeckDraw, getDeckDrawMode, inspectDeckDraw, maybeAutoPlayCard } from '@/engine/deckService';
 import { GameEngine } from '@/engine/gameEngine';
-import { Opportunity } from '@/engine/models';
+import { CharacterDocument, Opportunity } from '@/engine/models';
+async function handResponse(
+    character: CharacterDocument,
+    storyId: string,
+    deckId: string,
+    extra: Record<string, unknown>,
+) {
+    const handIds: string[] = character.opportunityHands?.[deckId] || [];
+    const allEvents = await getStorylets(storyId);
+    const hand = handIds
+        .map(id => allEvents.find((event: { id: string }) => event.id === id))
+        .filter(Boolean);
+    return NextResponse.json({
+        success: true,
+        hand,
+        newQualities: character.qualities,
+        newCharges: character.deckCharges,
+        lastDeckUpdate: character.lastDeckUpdate,
+        currentStoryletId: character.currentStoryletId || null,
+        drawVersion: character.drawVersion,
+        lastDrawRequestId: character.lastDrawRequestId,
+        ...extra,
+    });
+}
+
 export async function POST(request: NextRequest) {
-    
     const session = await getServerSession(authOptions);
     const userId = session?.user ? (session.user as any).id : 'guest';
     
-    const { storyId, characterId, deckId, guestState } = await request.json(); 
+    const { storyId, characterId, deckId, guestState, requestId } = await request.json(); 
 
     try {
         const gameData = await getContent(storyId);
@@ -42,6 +65,18 @@ export async function POST(request: NextRequest) {
         }
 
         const deckDef = gameData.decks[targetDeckId];
+        const drawMode = getDeckDrawMode(deckDef);
+
+        // A retried request with the same id must not charge or deal twice.
+        if (requestId && character.lastDrawRequestId === requestId) {
+            return handResponse(character, storyId, targetDeckId, {
+                replayed: true,
+                drawnCardIds: [],
+                drawMode,
+            });
+        }
+
+        const expectedDrawVersion = character.drawVersion;
 
         if (gameData.settings.deckDrawCostsAction !== false && gameData.settings.useActionEconomy) {
             character = await regenerateActions(character);
@@ -51,7 +86,7 @@ export async function POST(request: NextRequest) {
             const actionQid = gameData.settings.actionId.replace('$', '');
             const actionsBefore = engine.getEffectiveLevel(actionQid);
             
-            let costExpr = deckDef.draw_cost || gameData.settings.defaultDrawCost || "1";
+            const costExpr = deckDef.draw_cost || gameData.settings.defaultDrawCost || "1";
             const costVal = parseInt(engine.evaluateText(`{${costExpr}}`), 10) || 1;
 
             if (actionsBefore < costVal) {
@@ -62,32 +97,49 @@ export async function POST(request: NextRequest) {
             character.qualities = engine.getQualities();
         }
 
+        const plan = await inspectDeckDraw(character, targetDeckId, gameData);
+        if (plan.openSlots <= 0) {
+            return NextResponse.json({ message: 'Hand is full.' }, { status: 400 });
+        }
+        if (plan.candidates.length === 0) {
+            return NextResponse.json({ message: 'No eligible cards available in this deck.' }, { status: 400 });
+        }
 
-        const { character: updatedCharacter, drawnCard } = await drawCards(character, targetDeckId, gameData);
-        character = updatedCharacter;
+        const count = drawMode === 'fill_hand'
+            ? Math.min(plan.openSlots, plan.candidates.length)
+            : 1;
+        const { character: drawnCharacter, drawnCards } = applyDeckDraw(plan, count);
+        character = drawnCharacter;
 
-        // Auto-play if card has play_on_draw tag
-        character = maybeAutoPlayCard(character, gameData, drawnCard, targetDeckId);
+        // Preserve the existing one-card auto-play semantics. With a deal, the
+        // first qualifying card opens; the rest remain in the hand.
+        let autoPlayed = false;
+        for (const card of drawnCards) {
+            if (autoPlayed) break;
+            const before = character.currentStoryletId;
+            character = maybeAutoPlayCard(character, gameData, card, targetDeckId);
+            if (character.currentStoryletId && character.currentStoryletId !== before) {
+                autoPlayed = true;
+            }
+        }
+
+        if (requestId) character.lastDrawRequestId = requestId;
+        character.drawVersion = (expectedDrawVersion ?? 0) + 1;
 
         if (userId !== 'guest') {
-            await saveCharacterState(character);
+            const saved = await saveCharacterStateIfUnchanged(character, expectedDrawVersion);
+            if (!saved) {
+                return NextResponse.json(
+                    { message: 'Another draw was saved first. Refresh and try again.' },
+                    { status: 409 },
+                );
+            }
         }
-                
-        const handIds = character.opportunityHands[targetDeckId] || [];
-        
-        const allEvents = await getStorylets(storyId);
-        const handDefinitions = handIds.map(id => {
-            const eventDef = allEvents.find(e => e.id === id);
-            return eventDef;
-        }).filter(Boolean) as Opportunity[];
 
-        return NextResponse.json({
-            success: true,
-            hand: handDefinitions,
-            newQualities: character.qualities,
-            newCharges: character.deckCharges,
-            lastDeckUpdate: character.lastDeckUpdate,
-            currentStoryletId: character.currentStoryletId || null
+        return handResponse(character, storyId, targetDeckId, {
+            replayed: false,
+            drawnCardIds: drawnCards.map(card => card.id),
+            drawMode,
         });
 
     } catch (e: any) {

@@ -3,6 +3,7 @@ import { CharacterDocument, DeckDefinition, WorldConfig, Opportunity, Storylet }
 import { GameEngine } from './gameEngine';
 import { processScheduledUpdates } from './characterService';
 import { applyWorldUpdates, processAutoEquip } from './resolutionService';
+import { openSlots, selectWeightedUnique } from './deckSelection';
 const { getStorylets } = require('@/engine/contentCache');
 
 export const checkDeckEligibility = (
@@ -152,88 +153,147 @@ export const regenerateDeckCharges = (
     return character;
 };
 
-export const drawCards = async (
+export type DeckDrawMode = 'single' | 'fill_hand';
+
+const CARD_FREQUENCY_WEIGHTS: Record<string, number> = {
+    "Always": 1000,
+    "Frequent": 20,
+    "Standard": 10,
+    "Infrequent": 5,
+    "Rare": 2,
+};
+
+/** Read the opt-in deal mode; legacy decks keep the one-card contract. */
+export const getDeckDrawMode = (deckDef: DeckDefinition): DeckDrawMode =>
+    deckDef.draw_mode === 'fill_hand' ? 'fill_hand' : 'single';
+
+export interface DeckDrawPlan {
+    character: CharacterDocument;
+    gameData: WorldConfig;
+    deckDef: DeckDefinition;
+    handSize: number;
+    currentHand: string[];
+    openSlots: number;
+    candidates: Opportunity[];
+}
+
+/**
+ * Validate the deck, hand, and candidate set without mutating deck charges or
+ * action balances. Route handlers use this to reject full hands or empty decks
+ * before charging anything.
+ */
+export const inspectDeckDraw = async (
     character: CharacterDocument,
     deckId: string,
-    gameData: WorldConfig
-): Promise<{ character: CharacterDocument, drawnCard: Opportunity }> => {
-    
+    gameData: WorldConfig,
+): Promise<DeckDrawPlan> => {
     const deckDef = gameData.decks[deckId];
     if (!deckDef) throw new Error(`Deck definition '${deckId}' not found.`);
-    
-    const engine = new GameEngine(character.qualities, gameData, character.equipment);
 
+    const engine = new GameEngine(character.qualities, gameData, character.equipment);
+    const handSizeStr = engine.evaluateText(`{${deckDef.hand_size || 3}}`);
+    const handSize = parseInt(handSizeStr, 10) || 3;
+
+    const allContent = await getStorylets(character.storyId);
+    character = validateOpportunityHand(character, deckId, gameData, allContent);
+    const currentHand = character.opportunityHands?.[deckId] || [];
+
+    const candidates = allContent.filter((op: Storylet | Opportunity) => {
+        if (!('deck' in op) || op.deck !== deckId) return false;
+        if (currentHand.includes(op.id)) return false;
+
+        if (op.draw_condition) {
+            return engine.evaluateCondition(op.draw_condition);
+        }
+
+        return true;
+    }) as Opportunity[];
+
+    return {
+        character,
+        gameData,
+        deckDef,
+        handSize,
+        currentHand,
+        openSlots: openSlots(handSize, currentHand.length),
+        candidates,
+    };
+};
+
+/**
+ * Commit an inspected draw: consume at most one deck charge, then select
+ * distinct cards. Callers must have validated open slots and candidates first.
+ */
+export const applyDeckDraw = (
+    plan: DeckDrawPlan,
+    count: number,
+    random: () => number = Math.random,
+): { character: CharacterDocument, drawnCards: Opportunity[] } => {
+    const { deckDef, gameData } = plan;
+    const character = plan.character;
+    const deckId = deckDef.id;
+
+    const engine = new GameEngine(character.qualities, gameData, character.equipment);
     const deckSizeStr = engine.evaluateText(`{${deckDef.deck_size || '0'}}`);
-    const deckSize = parseInt(deckSizeStr, 10); 
+    const deckSize = parseInt(deckSizeStr, 10);
 
     if (deckSize > 0) {
         const currentCharges = character.deckCharges?.[deckId] ?? 0;
         if (currentCharges <= 0) throw new Error("Deck is empty (no charges).");
-        
+
         if (!character.deckCharges) character.deckCharges = {};
         character.deckCharges[deckId] = currentCharges - 1;
-        
+
         if (currentCharges === deckSize) {
             if (!character.lastDeckUpdate) character.lastDeckUpdate = {};
-            
+
             if (deckDef.timer === 'sync_actions' && character.lastActionTimestamp) {
-                 character.lastDeckUpdate[deckId] = new Date(character.lastActionTimestamp);
+                character.lastDeckUpdate[deckId] = new Date(character.lastActionTimestamp);
             } else {
-                 character.lastDeckUpdate[deckId] = new Date();
+                character.lastDeckUpdate[deckId] = new Date();
             }
         }
     }
 
-    const handSizeStr = engine.evaluateText(`{${deckDef.hand_size || 3}}`);
-    const handSize = parseInt(handSizeStr, 10) || 3;
+    const drawnCards = selectWeightedUnique(
+        plan.candidates,
+        count,
+        card => CARD_FREQUENCY_WEIGHTS[card.frequency || "Standard"] || CARD_FREQUENCY_WEIGHTS.Standard,
+        random,
+    );
+    if (drawnCards.length === 0) throw new Error("No eligible cards available in this deck.");
 
     if (!character.opportunityHands) character.opportunityHands = {};
-
-    // Validate hand before checking size to remove invalid transient cards
-    const allContent = await getStorylets(character.storyId);
-    character = validateOpportunityHand(character, deckId, gameData, allContent);
-
     const currentHand = character.opportunityHands[deckId] || [];
+    character.opportunityHands[deckId] = [...currentHand, ...drawnCards.map(card => card.id)];
 
-    if (currentHand.length >= handSize) {
-        throw new Error("Hand is full.");
-    }
-    
-    const candidates = allContent.filter((op: any) => {
-        if (!('deck' in op) || op.deck !== deckId) return false;
-        if (currentHand.includes(op.id)) return false; 
-        
-        if (op.draw_condition) {
-            const meetsCondition = engine.evaluateCondition(op.draw_condition);
-            if (!meetsCondition) return false;
-        }
-        
-        return true;
-    }) as Opportunity[];
+    return { character, drawnCards };
+};
 
-    if (candidates.length === 0) {
-        throw new Error("No eligible cards available in this deck.");
-    }
+/** Legacy single-card draw used by callers that have not adopted deal mode. */
+export const drawCards = async (
+    character: CharacterDocument,
+    deckId: string,
+    gameData: WorldConfig,
+): Promise<{ character: CharacterDocument, drawnCard: Opportunity }> => {
+    const plan = await inspectDeckDraw(character, deckId, gameData);
+    if (plan.openSlots <= 0) throw new Error("Hand is full.");
+    if (plan.candidates.length === 0) throw new Error("No eligible cards available in this deck.");
+    const { character: updated, drawnCards } = applyDeckDraw(plan, 1);
+    return { character: updated, drawnCard: drawnCards[0] };
+};
 
-    const weightedCandidates: Opportunity[] = [];
-    const weights: Record<string, number> = {
-        "Always": 1000, 
-        "Frequent": 20,
-        "Standard": 10,
-        "Infrequent": 5,
-        "Rare": 2
-    };
-
-    candidates.forEach(op => {
-        const w = weights[op.frequency || "Standard"] || 10;
-        for(let i=0; i<w; i++) weightedCandidates.push(op);
-    });
-
-    const drawnCard = weightedCandidates[Math.floor(Math.random() * weightedCandidates.length)];
-
-    character.opportunityHands[deckId] = [...currentHand, drawnCard.id];
-
-    return { character, drawnCard };
+/** Fill the open hand slots, or as many as eligible candidates allow. */
+export const dealCards = async (
+    character: CharacterDocument,
+    deckId: string,
+    gameData: WorldConfig,
+    random: () => number = Math.random,
+): Promise<{ character: CharacterDocument, drawnCards: Opportunity[] }> => {
+    const plan = await inspectDeckDraw(character, deckId, gameData);
+    if (plan.openSlots <= 0) throw new Error("Hand is full.");
+    if (plan.candidates.length === 0) throw new Error("No eligible cards available in this deck.");
+    return applyDeckDraw(plan, Math.min(plan.openSlots, plan.candidates.length), random);
 };
 
 export const validateOpportunityHand = (
