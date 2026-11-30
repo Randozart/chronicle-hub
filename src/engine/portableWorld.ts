@@ -23,11 +23,32 @@ type PortableArt = z.infer<typeof portableArtSchema>;
 
 const imageSchema = z.record(z.string(), z.object({ url: z.string() }).passthrough());
 
-/** Validate and prepare every image before any world or asset write. */
+/** Recognize hosted images and bounded, well-formed inline WebP backups. */
+export function isPortableImageReference(url: string): boolean {
+    if (url.startsWith('https://')) return true;
+
+    const prefix = 'data:image/webp;base64,';
+    if (!url.startsWith(prefix)) return false;
+    const encoded = url.slice(prefix.length);
+    if (encoded.length > Math.ceil(portableAssetLimit / 3) * 4) return false;
+
+    const image = Buffer.from(encoded, 'base64');
+    if (image.length < 20 || image.length > portableAssetLimit || image.toString('base64') !== encoded) {
+        return false;
+    }
+
+    return image.toString('latin1', 0, 4) === 'RIFF' &&
+        image.readUInt32LE(4) === image.length - 8 &&
+        image.toString('latin1', 8, 12) === 'WEBP' &&
+        ['VP8 ', 'VP8L', 'VP8X'].includes(image.toString('latin1', 12, 16)) &&
+        image.readUInt32LE(16) <= image.length - 20;
+}
+
 const vectorProfile = { USE_PROFILES: { svg: true, svgFilters: true } };
 const forbiddenElements = ['a', 'image', 'use', 'foreignObject', 'script', 'iframe', 'object', 'embed', 'link'];
 const hashSvg = (svg: string) => createHash('sha256').update(svg).digest('hex');
 
+/** Validate and prepare every image before any world or asset write. */
 export function preparePortableArt(art: PortableArt, imageDefinitions: unknown, repair = false) {
     const definitions = imageSchema.parse(imageDefinitions ?? {});
     const referencedUrls = new Set(Object.values(definitions).map(image => image.url));
@@ -55,8 +76,8 @@ export function preparePortableArt(art: PortableArt, imageDefinitions: unknown, 
     }
     const images = Object.fromEntries(Object.entries(definitions).map(([id, image]) => {
         const asset = assetsByUrl.get(image.url);
-        if (!asset && !image.url.startsWith('https://')) {
-            throw new Error('Portable package is missing local artwork.');
+        if (!asset && !isPortableImageReference(image.url)) {
+            throw new Error('Portable package contains unsupported or missing artwork.');
         }
         return [id, asset ? { ...image, url: portableAssetPrefix + asset._id } : image];
     }));

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import clientPromise from '@/engine/database';
 import { verifyWorldAccess } from '@/engine/accessControl';
-import { portableArtSchema, portableAssetPrefix, type WorldArt } from '@/engine/portableWorld';
+import { isPortableImageReference, portableArtSchema, portableAssetPrefix, type WorldArt } from '@/engine/portableWorld';
 
 const DB_NAME = process.env.MONGODB_DB_NAME || 'chronicle-hub-db';
 
@@ -42,6 +42,11 @@ export async function GET(request: NextRequest) {
                     ? [image.url] : []),
         );
         const artUrls = [...imageUrls].filter(url => url.startsWith(portableAssetPrefix));
+        if (artUrls.length > 0 && [...imageUrls].some(url =>
+            !url.startsWith(portableAssetPrefix) && !isPortableImageReference(url)
+        )) {
+            return NextResponse.json({ error: 'A world image cannot be included in a portable backup.' }, { status: 409 });
+        }
         const hashes = artUrls.map(url => url.slice(portableAssetPrefix.length));
         const assets = hashes.length
             ? await db.collection<WorldArt>('worldArt').find({ _id: { $in: hashes } }).toArray()
@@ -51,14 +56,12 @@ export async function GET(request: NextRequest) {
         }
         const svg = Object.fromEntries(assets.map(asset => [portableAssetPrefix + asset._id, asset.svg]));
         const portableArt = { version: 1, svg };
-        const selfContained = artUrls.length > 0 &&
-            [...imageUrls].every(url => url.startsWith(portableAssetPrefix) || url.startsWith('https://'));
-        if (selfContained && !portableArtSchema.safeParse(portableArt).success) {
+        if (artUrls.length > 0 && !portableArtSchema.safeParse(portableArt).success) {
             return NextResponse.json({ error: 'Portable artwork exceeds package limits.' }, { status: 413 });
         }
 
         const exportData = {
-            ...(selfContained ? { portableArt } : {}),
+            ...(artUrls.length > 0 ? { portableArt } : {}),
             metadata: {
                 version: "2.0", 
                 exportDate: new Date().toISOString(),

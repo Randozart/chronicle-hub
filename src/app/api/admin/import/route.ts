@@ -5,6 +5,7 @@ import { verifyWorldAccess } from '@/engine/accessControl';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { z } from 'zod';
+import type { ClientSession, Collection } from 'mongodb';
 import sanitizeHtml from 'sanitize-html';
 import { portableArtSchema, preparePortableArt, type WorldArt } from '@/engine/portableWorld';
 
@@ -157,12 +158,56 @@ const cleanString = (str: string | undefined) => {
     return sanitizeHtml(str, { allowedTags: [] }).substring(0, 255);
 };
 
+type ImportEvent = {
+    id: string;
+    name?: string;
+    text?: string;
+    short?: string;
+    [key: string]: unknown;
+};
+
+/** Replace a supplied event list, including an explicitly empty one. */
+async function replaceWorldEvents(
+    collection: Collection,
+    entries: ImportEvent[] | undefined,
+    worldId: string,
+    preserveText: boolean,
+    session: ClientSession,
+): Promise<void> {
+    if (entries === undefined) return;
+
+    const batchSize = 500;
+    for (let offset = 0; offset < entries.length; offset += batchSize) {
+        const operations = entries.slice(offset, offset + batchSize).map(entry => {
+            const event: ImportEvent = { ...entry, worldId };
+            delete event._id;
+            if (!preserveText) {
+                if (event.name) event.name = cleanString(event.name);
+                if (event.text) event.text = cleanText(event.text);
+                if (event.short) event.short = cleanText(event.short);
+            }
+
+            return {
+                updateOne: {
+                    filter: { worldId, id: event.id },
+                    update: { $set: event },
+                    upsert: true,
+                },
+            };
+        });
+        await collection.bulkWrite(operations, { session });
+    }
+
+    await collection.deleteMany({ worldId, id: { $nin: entries.map(entry => entry.id) } }, { session });
+}
+
 // Route Handler
 export async function POST(request: NextRequest) {
     try {
         const session = await getServerSession(authOptions);
         if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-        const currentUserId = (session.user as any).id;
+        const currentUserId = (session.user as { id?: string }).id;
+        if (!currentUserId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
         const formData = await request.formData();
         const repairArtwork = formData.get('repairArtwork') === 'true';
@@ -185,7 +230,7 @@ export async function POST(request: NextRequest) {
         let rawData;
         try {
             rawData = JSON.parse(fileContent);
-        } catch (jsonError) {
+        } catch {
             return NextResponse.json({ error: 'Invalid JSON format' }, { status: 400 });
         }
 
@@ -208,32 +253,28 @@ export async function POST(request: NextRequest) {
         } catch (error) {
             return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid portable artwork' }, { status: 400 });
         }
-        const client = await clientPromise;
-        const db = client.db(DB_NAME);
-        const worlds = db.collection('worlds');
-        const target = await worlds.findOne({ worldId: targetStoryId });
-        if (!target || target.ownerId !== currentUserId) {
-            return NextResponse.json({ error: 'Import requires the target world owner.' }, { status: 403 });
-        }
         if (portable) {
-            if (!repairArtwork && (target.published || target.settings?.publicationStatus !== 'private')) {
-                return NextResponse.json({ error: 'Set the target world to private before importing a portable package.' }, { status: 409 });
-            }
             for (const entries of [data.storylets, data.opportunities]) {
                 const ids = entries?.map(entry => entry.id) ?? [];
                 if (ids.some(id => !id) || new Set(ids).size !== ids.length) {
                     return NextResponse.json({ error: 'Duplicate or empty storylet or card ID.' }, { status: 400 });
                 }
             }
+        }
+
+        const client = await clientPromise;
+        const db = client.db(DB_NAME);
+        const worlds = db.collection('worlds');
+        if (repairArtwork && portable) {
+            const target = await worlds.findOne({ worldId: targetStoryId });
+            if (!target || target.ownerId !== currentUserId) {
+                return NextResponse.json({ error: 'Import requires the target world owner.' }, { status: 403 });
+            }
             if (portable.assets.length) {
                 await db.collection<WorldArt>('worldArt').bulkWrite(portable.assets.map(asset => ({
                     updateOne: { filter: { _id: asset._id }, update: { $setOnInsert: asset }, upsert: true },
                 })));
             }
-        }
-
-        // 1. World Config Update
-        if (repairArtwork && portable) {
             const existing = z.record(z.string(), z.object({ url: z.string() }).passthrough())
                 .parse(target.content?.images ?? {});
             let repaired = 0;
@@ -269,91 +310,61 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ success: true, message: `Repaired ${repaired} image references.` });
         }
 
-        const { worldId, _id, ownerId, collaborators, ...safeWorldData } = data.world;
-        const preserveText = portable !== undefined;
+        const transaction = client.startSession();
+        const safeWorldData = { ...data.world };
+        delete safeWorldData.worldId;
+        delete safeWorldData._id;
+        delete safeWorldData.ownerId;
+        delete safeWorldData.collaborators;
 
-        const worldUpdate = portable ? {
-            title: safeWorldData.title ?? target.title,
-            summary: safeWorldData.summary ?? '',
-            tags: safeWorldData.tags ?? [],
-            coverImage: portable.replaceUrl(safeWorldData.coverImage ?? safeWorldData.settings.coverImage ?? null),
-            settings: {
-                ...safeWorldData.settings,
-                coverImage: portable.replaceUrl(safeWorldData.settings.coverImage ?? null),
-                publicationStatus: 'private',
-                isPublished: false,
-                deletionScheduledAt: target.settings?.deletionScheduledAt ?? null,
-            },
-            content: { ...safeWorldData.content, images: portable.images },
-        } : { ...safeWorldData, worldId: targetStoryId };
+        try {
+            const rejection = await transaction.withTransaction(async () => {
+                const target = await worlds.findOne({ worldId: targetStoryId }, { session: transaction });
+                if (!target || target.ownerId !== currentUserId) {
+                    return NextResponse.json({ error: 'Import requires the target world owner.' }, { status: 403 });
+                }
 
-        // 2. Storylets Bulk Write
-        if (data.storylets && data.storylets.length > 0) {
-            const storyletOps = data.storylets.map((s: any) => {
-                if (!preserveText && s.name) s.name = cleanString(s.name);
-                if (!preserveText && s.text) s.text = cleanText(s.text);
-                if (!preserveText && s.short) s.short = cleanText(s.short);
-                
-                s.worldId = targetStoryId;
-                delete s._id;
-
-                return {
-                    updateOne: {
-                        filter: { worldId: targetStoryId, id: s.id },
-                        update: { $set: s },
-                        upsert: true
+                if (portable) {
+                    if (target.published || target.settings?.publicationStatus !== 'private') {
+                        return NextResponse.json({ error: 'Set the target world to private before importing a portable package.' }, { status: 409 });
                     }
-                };
-            });
-            
-            const BATCH_SIZE = 500;
-            for (let i = 0; i < storyletOps.length; i += BATCH_SIZE) {
-                const batch = storyletOps.slice(i, i + BATCH_SIZE);
-                await db.collection('storylets').bulkWrite(batch);
-            }
-            // Remove storylets no longer present in the imported file (the file is the source of
-            // truth). Scoped to this world so other worlds are untouched.
-            await db.collection('storylets').deleteMany({
-                worldId: targetStoryId,
-                id: { $nin: data.storylets.map((s: any) => s.id) }
-            });
-        }
-
-        // 3. Opportunities Bulk Write
-        if (data.opportunities && data.opportunities.length > 0) {
-            const cardOps = data.opportunities.map((o: any) => {
-                if (!preserveText && o.name) o.name = cleanString(o.name);
-                if (!preserveText && o.text) o.text = cleanText(o.text);
-                if (!preserveText && o.short) o.short = cleanText(o.short);
-                
-                o.worldId = targetStoryId;
-                delete o._id;
-
-                return {
-                    updateOne: {
-                        filter: { worldId: targetStoryId, id: o.id },
-                        update: { $set: o },
-                        upsert: true
+                    if (portable.assets.length) {
+                        await db.collection<WorldArt>('worldArt').bulkWrite(portable.assets.map(asset => ({
+                            updateOne: { filter: { _id: asset._id }, update: { $setOnInsert: asset }, upsert: true },
+                        })), { session: transaction });
                     }
-                };
-            });
+                }
 
-            const BATCH_SIZE = 500;
-            for (let i = 0; i < cardOps.length; i += BATCH_SIZE) {
-                const batch = cardOps.slice(i, i + BATCH_SIZE);
-                await db.collection('opportunities').bulkWrite(batch);
-            }
-            // Remove cards no longer present in the imported file (scoped to this world).
-            await db.collection('opportunities').deleteMany({
-                worldId: targetStoryId,
-                id: { $nin: data.opportunities.map((o: any) => o.id) }
+                const worldUpdate = portable ? {
+                    title: safeWorldData.title ?? target.title,
+                    summary: safeWorldData.summary ?? '',
+                    tags: safeWorldData.tags ?? [],
+                    coverImage: portable.replaceUrl(safeWorldData.coverImage ?? safeWorldData.settings.coverImage ?? null),
+                    settings: {
+                        ...safeWorldData.settings,
+                        coverImage: portable.replaceUrl(safeWorldData.settings.coverImage ?? null),
+                        publicationStatus: 'private',
+                        isPublished: false,
+                        deletionScheduledAt: target.settings?.deletionScheduledAt ?? null,
+                    },
+                    content: { ...safeWorldData.content, images: portable.images },
+                } : { ...safeWorldData, worldId: targetStoryId };
+
+                const preserveText = portable !== undefined;
+                await replaceWorldEvents(db.collection('storylets'), data.storylets, targetStoryId, preserveText, transaction);
+                await replaceWorldEvents(db.collection('opportunities'), data.opportunities, targetStoryId, preserveText, transaction);
+
+                const update = await worlds.updateOne(
+                    { _id: target._id, ownerId: currentUserId },
+                    { $set: worldUpdate },
+                    { session: transaction },
+                );
+                if (update.matchedCount !== 1) throw new Error('The target world changed during import.');
             });
+            if (rejection) return rejection;
+        } finally {
+            await transaction.endSession();
         }
-
-        await worlds.updateOne(
-            { _id: target._id, ownerId: currentUserId },
-            { $set: worldUpdate },
-        );
 
         // Invalidate cached world content so players/editors see imported data
         // immediately (matches updateWorldConfigItem / updateStoryletOrCard).
@@ -365,8 +376,9 @@ export async function POST(request: NextRequest) {
             message: `Imported successfully. Settings, ${data.storylets?.length || 0} storylets, and ${data.opportunities?.length || 0} cards updated.` 
         });
 
-    } catch (e: any) {
-        console.error("Import failed:", e);
-        return NextResponse.json({ error: `Import failed: ${e.message}` }, { status: 500 });
+    } catch (error) {
+        console.error('Import failed:', error);
+        const message = error instanceof Error ? error.message : 'Unexpected import error';
+        return NextResponse.json({ error: `Import failed: ${message}` }, { status: 500 });
     }
 }
