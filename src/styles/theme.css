@@ -1210,6 +1210,36 @@ h1, h2, h3, h4, h5, h6 {
     --border-radius: 3px;
 }
 
+[data-theme='winterstrike'] {
+    --bg-main: #101b25;
+    --bg-panel: #172730;
+    --bg-item: #20333e;
+    --bg-item-hover: #2d4552;
+    --bg-input: #101d27;
+    --border-color: #4e6872;
+    --border-light: #729397;
+    --text-primary: #e1ece7;
+    --text-secondary: #b4c8ca;
+    --text-muted: #9ab2b7;
+    --accent-primary: #315563;
+    --accent-hover: #3a606c;
+    --accent-highlight: #e9bf8b;
+    --accent-highlight-rgb: 233, 191, 139;
+    --progress-bg: #283e4b;
+    --progress-fill: #8fc5c4;
+    --info-color: #9bd5d4;
+    --success-color: #a9d1b5;
+    --success-bg: rgba(169, 209, 181, 0.14);
+    --success-text: #a9d1b5;
+    --danger-color: #efa6a4;
+    --danger-bg: rgba(239, 166, 164, 0.14);
+    --warning-color: #e9bf8b;
+    --warning-bg: rgba(233, 191, 139, 0.14);
+    --font-header: var(--font-cormorant, Georgia), serif;
+    --font-main: var(--font-merriweather, Georgia), serif;
+    --border-radius: 4px;
+}
+
 [data-theme='frontier'] {
     --bg-main: #f0e4d2;
     --bg-panel: #fdf8f0;
