@@ -1,6 +1,6 @@
 'use client';
 
-import { LocationDefinition, MapRegion, ImageDefinition, PlayerQualities } from "@/engine/models";
+import { LocationDefinition, MapRegion, ImageDefinition } from "@/engine/models";
 import GameImage from "./GameImage";
 
 interface MapModalProps {
@@ -8,34 +8,14 @@ interface MapModalProps {
     locations: Record<string, LocationDefinition>;
     regions: Record<string, MapRegion>;
     imageLibrary: Record<string, ImageDefinition>;
-    qualities: PlayerQualities;
+    evaluateCondition: (condition?: string) => boolean;
+    evaluateText: (text: string) => string;
     onTravel: (locationId: string) => void;
     onClose: () => void;
 }
 
-function evalCond(condition: string | undefined, qualities: PlayerQualities): boolean {
-    if (!condition?.trim()) return true;
-    return condition.split(',').every(part => {
-        const p = part.trim();
-        const m = p.match(/^\$(\w+)\s*(>=|<=|==|!=|>|<)\s*(-?\d+(?:\.\d+)?)$/);
-        if (m) {
-            const level = (qualities[m[1]] as any)?.level ?? 0;
-            const rhs = parseFloat(m[3]);
-            switch (m[2]) {
-                case '>=': return level >= rhs;
-                case '<=': return level <= rhs;
-                case '>':  return level > rhs;
-                case '<':  return level < rhs;
-                case '==': return level == rhs;
-                case '!=': return level != rhs;
-            }
-        }
-        return true;
-    });
-}
-
 export default function MapModal({
-    currentLocationId, locations, regions, imageLibrary, qualities, onTravel, onClose
+    currentLocationId, locations, regions, imageLibrary, evaluateCondition, evaluateText, onTravel, onClose
 }: MapModalProps) {
 
     const currentLoc = locations[currentLocationId];
@@ -43,7 +23,7 @@ export default function MapModal({
     const region = regions[regionId];
     const visibleLocations = Object.values(locations).filter(l =>
         ((l.regionId === regionId) || ((l as any).map === regionId)) &&
-        evalCond(l.visibleCondition, qualities)
+        evaluateCondition(l.visibleCondition)
     );
     const hasVisualMap = region && region.image;
 
@@ -87,41 +67,51 @@ export default function MapModal({
                         className="hover-text-primary"
                     >✕</button>
                 </div>
-                <div style={{ 
+                {hasVisualMap && (
+                    <p className="min-[740px]:hidden" style={{ margin: 0, padding: '0.5rem 1rem', color: 'var(--text-secondary)' }}>
+                        Swipe sideways to see the full map.
+                    </p>
+                )}
+                <div style={{
                     flex: 1, overflow: 'auto', position: 'relative', 
                     backgroundColor: 'var(--bg-main)'
                 }}>
                     
                     {hasVisualMap ? (
-                        <div style={{ position: 'relative', width: '100%', minHeight: '400px' }}>
+                        <div style={{ position: 'relative', width: '100%', minWidth: '700px' }}>
                             <GameImage 
                                 code={region.image || ""} 
                                 imageLibrary={imageLibrary} 
                                 type="map"
+                                evaluateText={evaluateText}
                                 alt="Map"
                                 className="w-full h-auto block" 
-                                style={{ width: '100%', display: 'block', userSelect: 'none' }}
+                                style={{ width: '100%', height: 'auto', lineHeight: 0, display: 'block', userSelect: 'none' }}
                             />
                             {visibleLocations.map(loc => {
                                 const x = loc.coordinates?.x ?? 50;
                                 const y = loc.coordinates?.y ?? 50;
                                 const isCurrent = loc.id === currentLocationId;
-                                const isLocked = !isCurrent && !evalCond(loc.unlockCondition, qualities);
+                                const isLocked = !isCurrent && !evaluateCondition(loc.unlockCondition);
 
                                 return (
-                                    <div
+                                    <button
                                         key={loc.id}
+                                        type="button"
+                                        disabled={isCurrent || isLocked}
+                                        aria-current={isCurrent ? 'location' : undefined}
                                         style={{
                                             position: 'absolute',
                                             left: `${x}%`,
                                             top: `${y}%`,
-                                            transform: 'translate(-50%, -50%)',
+                                            transform: 'translate(-50%, -20px)',
+                                            border: 0, background: 'none', padding: 0,
                                             display: 'flex', flexDirection: 'column', alignItems: 'center',
                                             zIndex: 10,
                                             cursor: isCurrent || isLocked ? 'default' : 'pointer',
                                             opacity: isLocked ? 0.45 : 1,
                                         }}
-                                        onClick={() => !isCurrent && !isLocked && onTravel(loc.id)}
+                                        onClick={() => onTravel(loc.id)}
                                         title={isLocked ? `${loc.name} (locked)` : loc.name}
                                     >
                                         <div style={{
@@ -139,8 +129,9 @@ export default function MapModal({
                                             <GameImage 
                                                 code={loc.image} 
                                                 imageLibrary={imageLibrary} 
-                                                type="icon" 
-                                                alt={loc.name}
+                                                type="icon"
+                                                evaluateText={evaluateText}
+                                                alt=""
                                             />
                                         </div>
                                         <div style={{
@@ -155,7 +146,7 @@ export default function MapModal({
                                         }}>
                                             {loc.name}
                                         </div>
-                                    </div>
+                                    </button>
                                 );
                             })}
                         </div>
@@ -163,7 +154,7 @@ export default function MapModal({
                         <div style={{ padding: '2rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '1rem' }}>
                             {visibleLocations.map(loc => {
                                 const isCurrent = loc.id === currentLocationId;
-                                const isLocked = !isCurrent && !evalCond(loc.unlockCondition, qualities);
+                                const isLocked = !isCurrent && !evaluateCondition(loc.unlockCondition);
                                 return (
                                     <button
                                         key={loc.id}
@@ -188,6 +179,7 @@ export default function MapModal({
                                                 code={loc.image}
                                                 imageLibrary={imageLibrary}
                                                 type="location"
+                                                evaluateText={evaluateText}
                                                 alt=""
                                                 className="location-image"
                                             />
