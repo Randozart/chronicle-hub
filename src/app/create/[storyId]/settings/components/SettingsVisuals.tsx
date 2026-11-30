@@ -155,6 +155,7 @@ export default function SettingsVisuals({ settings, onChange, storyId }: Props) 
                             <option value="witch-folk">Witch Folk</option>
                             <option value="vaporwave">Vaporwave</option>
                             <option value="nordic">Nordic / Viking</option>
+                            <option value="winterstrike">Winterstrike</option>
                             <option value="frontier">Frontier</option>
                             <option value="bayou">Bayou / Swamp</option>
                             <option value="starship">Starship Interior</option>
