@@ -22,7 +22,11 @@ function LoginForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    const res = await signIn('credentials', { email, password, redirect: false, callbackUrl: "/" });
+    const callback = searchParams.get('callbackUrl') || '';
+    const worldPath = /^\/(?:play|create)\//;
+    const requested = worldPath.test(callback) ? new URL(callback, window.location.origin) : null;
+    const destination = requested && worldPath.test(requested.pathname) ? requested.pathname + requested.search : '/';
+    const res = await signIn('credentials', { email, password, redirect: false, callbackUrl: destination });
     
     if (res?.error) {
         if (res.error.includes("Email not verified")) {
@@ -31,7 +35,7 @@ function LoginForm() {
             setError('Invalid email or password.');
         }
     } else {
-        router.push('/');
+        router.push(destination);
     }
   };
 

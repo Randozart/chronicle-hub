@@ -32,7 +32,7 @@ export default async function PlayPage({ params, searchParams }: Props) {
     const gameData = await getContent(storyId, isPlaytest);
     if (!gameData) return <div>Story not found.</div>;
 
-    const allContent = await getStorylets(storyId, isPlaytest);
+    const allContent = await getStorylets(storyId, isPlaytest, isPlaytest);
 
     const availableCharacters = userId ? await getCharactersList(userId, storyId) : [];
     
@@ -76,14 +76,14 @@ export default async function PlayPage({ params, searchParams }: Props) {
         }
         
         if (character.currentStoryletId) {
-             const autofires = await getAutofireStorylets(storyId, isPlaytest);
+             const autofires = await getAutofireStorylets(storyId, isPlaytest, isPlaytest);
              const evt = autofires.find(s => s.id === character?.currentStoryletId) 
                  || allContent.find(s => s.id === character?.currentStoryletId);
              
             if (evt) activeEvent = evt;
         } 
         else if (character && !activeEvent) {
-            const autofires = await getAutofireStorylets(storyId, isPlaytest);
+            const autofires = await getAutofireStorylets(storyId, isPlaytest, isPlaytest);
             
             const mergedQualityDefs = {
                 ...gameData.qualities,

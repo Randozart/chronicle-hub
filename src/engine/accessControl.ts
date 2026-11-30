@@ -12,15 +12,16 @@ export async function verifyWorldAccess(
 ): Promise<boolean> {
     const session = await getServerSession(authOptions);
     
-    // 1. HARDCODED GOD MODE
-    if (session?.user?.email && ADMIN_EMAIL && session.user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
-        return true; 
-    }
-
     const client = await clientPromise;
     const db = client.db(DB_NAME);
-    
     const world = await db.collection('worlds').findOne({ worldId });
+
+    if (world?.ownerOnlyPlaytest === true) {
+        return world.ownerId != null && (session?.user as { id?: string } | undefined)?.id === String(world.ownerId);
+    }
+    if (session?.user?.email && ADMIN_EMAIL && session.user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+        return true;
+    }
     if (!world) return false;
 
     if (session?.user) {
