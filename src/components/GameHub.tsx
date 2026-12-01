@@ -1196,11 +1196,10 @@ export default function GameHub(props: GameHubProps) {
                     const isStrudel = !track.source?.trimStart().startsWith('[');
                     if (!isStrudel) return null;
                     return createPortal(
-                        <div style={{
+                        <div className="player-music-widget" style={{
                             position: 'fixed',
                             bottom: '1rem',
                             right: '1rem',
-                            zIndex: 9000,
                             display: 'flex',
                             alignItems: 'center',
                             gap: '0.4rem',

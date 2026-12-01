@@ -29,13 +29,13 @@ export default function NexusLayout({ sidebarContent, mainContent, settings, isT
             )}
             
             <div className={`sidebar-panel ${mobileSidebarOpen ? 'mobile-visible' : ''}`}>
-                <div 
-                    className="mobile-drawer-toggle" 
+                <button
+                    type="button"
+                    className="mobile-close-btn"
                     onClick={() => setMobileSidebarOpen(false)}
-                    title="Close Sidebar"
                 >
-                    ◀
-                </div>
+                    Close Character Sheet
+                </button>
                 {sidebarContent}
             </div>
             
@@ -44,15 +44,14 @@ export default function NexusLayout({ sidebarContent, mainContent, settings, isT
                 style={{ 
                     opacity: isTransitioning ? 0 : 1, 
                     transition: 'opacity 0.2s ease-in-out',
-                    transform: isTransitioning ? 'translateY(10px)' : 'none',
-                    overflowY: 'auto',
-                    height: '100%'
+                    transform: isTransitioning ? 'translateY(10px)' : 'none'
                 }}
             >
                 {mainContent}
             </div>
             
             <button 
+                type="button"
                 className="mobile-sidebar-toggle"
                 onClick={() => setMobileSidebarOpen(true)}
             >
