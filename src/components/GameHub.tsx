@@ -252,7 +252,11 @@ export default function GameHub(props: GameHubProps) {
         if (eventSource === 'item' && !redirectId && !moveToId) setActiveTab('possessions');
         setCharacter(prev => {
             if (!prev) return null;
-            const newChar: CharacterDocument = { ...prev, qualities: { ...newQualities } };
+            const newChar: CharacterDocument = {
+                ...prev,
+                qualities: { ...newQualities },
+                currentStoryletId: redirectId ?? '',
+            };
             if (moveToId) newChar.currentLocationId = moveToId;
             if (newEquipment) newChar.equipment = { ...newEquipment };
             if (newPendingEvents) newChar.pendingEvents = newPendingEvents; 
@@ -303,14 +307,14 @@ export default function GameHub(props: GameHubProps) {
                     opportunityHands: { ...(prev.opportunityHands || {}), [deckId]: newCards.map(c => c.id) },
                     qualities: data.newQualities || prev.qualities,
                     deckCharges: data.newCharges || prev.deckCharges,
-                    currentStoryletId: data.currentStoryletId || prev.currentStoryletId,
+                    currentStoryletId: data.currentStoryletId ?? '',
+                    lastDrawAutoPlayedCardId: data.autoPlayedCardId ?? null,
                     drawVersion: data.drawVersion ?? prev.drawVersion,
                     lastDrawRequestId: data.lastDrawRequestId ?? prev.lastDrawRequestId
                 } : null);
 
-                // If a card was auto-played (play_on_draw), show it immediately
-                if (data.currentStoryletId) {
-                    showEvent(data.currentStoryletId, 'story');
+                if (data.autoPlayedCardId) {
+                    showEvent(data.autoPlayedCardId, 'story');
                 }
             } else {
                 setAlertState({ isOpen: true, title: "Cannot Draw", message: data.message || "Failed to draw." });

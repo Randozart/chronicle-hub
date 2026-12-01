@@ -357,12 +357,12 @@ export const validateOpportunityHand = (
     return character;
 };
 
-export const maybeAutoPlayCard = (
+/** A drawn card auto-opens only when its tag and at least one choice are active. */
+export const canAutoPlayDrawnCard = (
     character: CharacterDocument,
     gameData: WorldConfig,
-    drawnCard: Opportunity,
-    deckId: string
-): CharacterDocument => {
+    drawnCard: Opportunity
+): boolean => {
     // Create engine with current character state
     const engine = new GameEngine(character.qualities, gameData, character.equipment);
     if (character.dynamicQualities) {
@@ -379,11 +379,10 @@ export const maybeAutoPlayCard = (
     }).filter(Boolean);
 
     if (!effectiveTags.includes('play_on_draw')) {
-        return character;
+        return false;
     }
 
-    // Find eligible options
-    const eligibleOptions = (drawnCard.options || []).filter(option => {
+    return (drawnCard.options || []).some(option => {
         if (option.visible_if && !engine.evaluateCondition(option.visible_if)) {
             return false;
         }
@@ -392,18 +391,4 @@ export const maybeAutoPlayCard = (
         }
         return true;
     });
-
-    if (eligibleOptions.length === 0) {
-        // No eligible option, card stays in hand
-        return character;
-    }
-
-    // Set this card as the active storylet/opportunity
-    // The frontend will detect currentStoryletId and display the card
-    character.currentStoryletId = drawnCard.id;
-
-    // Card remains in hand - it will be removed when resolved by the player
-    // through the normal resolution flow
-
-    return character;
 };

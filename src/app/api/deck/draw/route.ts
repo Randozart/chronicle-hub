@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { getCharacter, saveCharacterState, saveCharacterStateIfUnchanged, regenerateActions } from '@/engine/characterService';
 import { getContent, getStorylets } from '@/engine/contentCache';
-import { applyDeckDraw, getDeckDrawMode, inspectDeckDraw, maybeAutoPlayCard } from '@/engine/deckService';
+import { applyDeckDraw, canAutoPlayDrawnCard, getDeckDrawMode, inspectDeckDraw } from '@/engine/deckService';
 import { GameEngine } from '@/engine/gameEngine';
 import { CharacterDocument, Opportunity } from '@/engine/models';
 async function handResponse(
@@ -17,6 +17,11 @@ async function handResponse(
     const hand = handIds
         .map(id => allEvents.find((event: { id: string }) => event.id === id))
         .filter(Boolean);
+    const lastAutoPlayed = character.lastDrawAutoPlayedCardId;
+    // On retry, do not reopen an auto-play card the player has already left or resolved.
+    const autoPlayedCardId = lastAutoPlayed &&
+        character.currentStoryletId === lastAutoPlayed && handIds.includes(lastAutoPlayed)
+        ? lastAutoPlayed : null;
     return NextResponse.json({
         success: true,
         hand,
@@ -24,6 +29,7 @@ async function handResponse(
         newCharges: character.deckCharges,
         lastDeckUpdate: character.lastDeckUpdate,
         currentStoryletId: character.currentStoryletId || null,
+        autoPlayedCardId,
         drawVersion: character.drawVersion,
         lastDrawRequestId: character.lastDrawRequestId,
         ...extra,
@@ -113,17 +119,10 @@ export async function POST(request: NextRequest) {
 
         // Preserve the existing one-card auto-play semantics. With a deal, the
         // first qualifying card opens; the rest remain in the hand.
-        let autoPlayed = false;
-        for (const card of drawnCards) {
-            if (autoPlayed) break;
-            const before = character.currentStoryletId;
-            character = maybeAutoPlayCard(character, gameData, card, targetDeckId);
-            if (character.currentStoryletId && character.currentStoryletId !== before) {
-                autoPlayed = true;
-            }
-        }
-
-        if (requestId) character.lastDrawRequestId = requestId;
+        const autoPlayed = drawnCards.find(card => canAutoPlayDrawnCard(drawnCharacter, gameData, card));
+        if (autoPlayed) character.currentStoryletId = autoPlayed.id;
+        character.lastDrawAutoPlayedCardId = autoPlayed?.id ?? null;
+        character.lastDrawRequestId = requestId || '';
         character.drawVersion = (expectedDrawVersion ?? 0) + 1;
 
         if (userId !== 'guest') {

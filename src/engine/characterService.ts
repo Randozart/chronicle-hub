@@ -496,6 +496,7 @@ export const saveCharacterState = async (character: CharacterDocument): Promise<
     // reset them from a possibly stale character snapshot.
     delete data.drawVersion;
     delete data.lastDrawRequestId;
+    delete data.lastDrawAutoPlayedCardId;
     await db.collection(COLLECTION_NAME).updateOne(
         { characterId, userId }, 
         { $set: data }

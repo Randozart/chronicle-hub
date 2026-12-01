@@ -525,6 +525,8 @@ export interface CharacterDocument {
     drawVersion?: number;
     /** Replay guard: repeating the same request id returns current state without charging. */
     lastDrawRequestId?: string;
+    /** Card auto-opened by the last successful draw, if any. */
+    lastDrawAutoPlayedCardId?: string | null;
     equipment: Record<string, string | null>;
     pendingEvents?: PendingEvent[];
     acknowledgedMessages?: string[];
