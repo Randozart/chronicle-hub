@@ -1171,7 +1171,6 @@ export default function GameHub(props: GameHubProps) {
     return ( 
         <div data-theme={props.settings.visualTheme || 'default'} className="theme-wrapper" style={{ minHeight: '100vh', backgroundColor: 'var(--bg-main)' }}>
             <ToastProvider>
-                {character.ended && <EndingScreen character={character} storyId={props.storyId} isGuestMode={isGuestMode} />}
                 {!character.ended && isGuestMode && (
                     <div style={{ background: 'var(--accent-primary)', color: '#fff', padding: '0.5rem', textAlign: 'center', fontSize: '0.9rem', position: 'sticky', top: 0, zIndex: 40 }}>
                         Playing as Guest. Progress saved locally. 
@@ -1191,7 +1190,9 @@ export default function GameHub(props: GameHubProps) {
                     />
                 )}
                 
-                {renderLayout()}
+                {character.ended && !activeResolution
+                    ? <EndingScreen character={character} storyId={props.storyId} isGuestMode={isGuestMode} />
+                    : renderLayout()}
 
                 {/* Music widget — shown whenever a music track is resolved for the current location/region/world */}
                 {isMounted && (() => {
