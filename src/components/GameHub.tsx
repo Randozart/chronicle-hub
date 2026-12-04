@@ -171,6 +171,11 @@ export default function GameHub(props: GameHubProps) {
     const [deckStates, setDeckStates] = useState<Record<string, DeckState>>(props.deckStates || {});
 
     const { stop, playTrack, playStrudelTrack, stopStrudelTrack, stopMusic, enableMusic, musicNeedsActivation, isStrudelPlaying, updateStrudelQualities, playSample, musicMuted, setMusicMuted } = useAudio();
+    const stopMusicOnExit = useRef(stopMusic);
+    useEffect(() => {
+        stopMusicOnExit.current = stopMusic;
+    }, [stopMusic]);
+    useEffect(() => () => stopMusicOnExit.current(), []);
     const [activeResolution, setActiveResolution] = useState<ResolutionState | null>(null);
     const [isTransitioning, setIsTransitioning] = useState(false);
     const [isMobile, setIsMobile] = useState(false);
@@ -602,8 +607,6 @@ export default function GameHub(props: GameHubProps) {
             cycleIntervalRef.current = null;
         }
 
-        if (musicMuted) return;
-
         // Resolve best music playlist: location → region → world default.
         // Each field may be a plain ID, a comma-separated playlist, or a ScribeScript expression.
         const qualities = qualitiesRef.current;
@@ -631,6 +634,8 @@ export default function GameHub(props: GameHubProps) {
 
         playlistRef.current = playlist;
         playlistIndexRef.current = 0;
+        setCurrentMusicTrackId(playlist[0]);
+        if (musicMuted) return;
 
         const playTrackAtIndex = (index: number) => {
             const id = playlistRef.current[index];
@@ -720,7 +725,13 @@ export default function GameHub(props: GameHubProps) {
         return (
             <div data-theme={props.settings.visualTheme || 'default'} className="theme-wrapper" style={{ height: '100vh' }}>
                 <CharacterLobby {...props} />
-                {musicActivation}
+                {musicActivation || (currentMusicTrackId && (
+                    <button type="button" className="option-button"
+                        onClick={() => setMusicMuted(!musicMuted)}
+                        style={{ position: 'fixed', insetInlineEnd: '1rem', bottom: '1rem', zIndex: 9001 }}>
+                        {musicMuted ? 'Unmute music' : 'Mute music'}
+                    </button>
+                ))}
             </div>
         );
     }
