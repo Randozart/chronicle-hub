@@ -157,6 +157,7 @@ const ZoomControls = () => {
 export default function GameHub(props: GameHubProps) {
     const router = useRouter();
     const [character, setCharacter] = useState<CharacterDocument | null>(props.initialCharacter);
+    const inCharacterMenu = !character;
     const [isGuestMode] = useState(!!props.isGuest);
     const [location, setLocation] = useState<LocationDefinition | null>(props.initialLocation);
     const [hand, setHand] = useState<Opportunity[]>(props.initialHand);
@@ -169,7 +170,7 @@ export default function GameHub(props: GameHubProps) {
     const [alertState, setAlertState] = useState<{ isOpen: boolean, title: string, message: string } | null>(null);
     const [deckStates, setDeckStates] = useState<Record<string, DeckState>>(props.deckStates || {});
 
-    const { playTrack, playStrudelTrack, stopStrudelTrack, isStrudelPlaying, updateStrudelQualities, playSample, musicMuted, setMusicMuted } = useAudio();
+    const { stop, playTrack, playStrudelTrack, stopStrudelTrack, stopMusic, enableMusic, musicNeedsActivation, isStrudelPlaying, updateStrudelQualities, playSample, musicMuted, setMusicMuted } = useAudio();
     const [activeResolution, setActiveResolution] = useState<ResolutionState | null>(null);
     const [isTransitioning, setIsTransitioning] = useState(false);
     const [isMobile, setIsMobile] = useState(false);
@@ -612,14 +613,17 @@ export default function GameHub(props: GameHubProps) {
         const worldRef = props.settings?.defaultMusicTrackId;
 
         const locList = resolveAudioRefList(locRef, qualities);
-        const regionList = locList.length === 0 ? resolveAudioRefList(regionRef, qualities) : [];
-        const worldList = locList.length === 0 && regionList.length === 0 ? resolveAudioRefList(worldRef, qualities) : [];
-        const playlist = locList.length > 0 ? locList : regionList.length > 0 ? regionList : worldList;
+        const regionList = resolveAudioRefList(regionRef, qualities);
+        const worldList = resolveAudioRefList(worldRef, qualities);
+        const menuList = inCharacterMenu ? resolveAudioRefList(props.settings.menuMusicTrackId, qualities) : [];
+        const playlist = [menuList, locList, regionList, worldList]
+            .map(list => list.filter(id => props.musicTracks?.[id]))
+            .find(list => list.length) ?? [];
 
         const fadeDuration = props.settings?.musicFadeDuration ?? 0;
 
         if (playlist.length === 0) {
-            stopStrudelTrack(fadeDuration);
+            stopMusic();
             setCurrentMusicTrackId(null);
             playlistRef.current = [];
             return;
@@ -635,8 +639,10 @@ export default function GameHub(props: GameHubProps) {
             setCurrentMusicTrackId(id);
             const isLigature = t.source?.trimStart().startsWith('[');
             if (isLigature) {
+                stopStrudelTrack(fadeDuration);
                 playTrack(t.source, props.instruments ? Object.values(props.instruments) : [], qualitiesRef.current);
             } else {
+                stop();
                 playStrudelTrack(t.source, qualitiesRef.current, {}, fadeDuration);
             }
         };
@@ -659,7 +665,7 @@ export default function GameHub(props: GameHubProps) {
             }
         };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [location?.id, musicMuted]);
+    }, [location?.id, inCharacterMenu, musicMuted]);
 
     // Debounced quality-change effect: re-evaluate ScribeScript in the current Strudel track.
     // Uses a ref to avoid re-creating the timeout on every render.
@@ -703,10 +709,22 @@ export default function GameHub(props: GameHubProps) {
         return <div className="loading-container"><p>Building World...</p></div>;
     }
 
+    const musicActivation = currentMusicTrackId && !musicMuted && musicNeedsActivation && (
+        <button type="button" className="option-button" onClick={enableMusic}
+            style={{ position: 'fixed', insetInlineEnd: '1rem', bottom: '1rem', zIndex: 9001 }}>
+            Enable music
+        </button>
+    );
+
     if (!character) {
-        return <div data-theme={props.settings.visualTheme || 'default'} className="theme-wrapper" style={{ height: '100vh' }}><CharacterLobby {...props} /></div>;
+        return (
+            <div data-theme={props.settings.visualTheme || 'default'} className="theme-wrapper" style={{ height: '100vh' }}>
+                <CharacterLobby {...props} />
+                {musicActivation}
+            </div>
+        );
     }
-    
+
     if (!location) return <div>Loading location data...</div>;
     
     const lsConfig = props.settings.livingStoriesConfig;
@@ -1260,6 +1278,8 @@ export default function GameHub(props: GameHubProps) {
                         document.body
                     );
                 })()}
+
+                {musicActivation}
 
                 {showMap && (
                     <MapModal

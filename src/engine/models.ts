@@ -322,6 +322,7 @@ export interface WorldSettings {
         triggerDetails?: string;
     };
     defaultMusicTrackId?: string;
+    menuMusicTrackId?: string;
     musicFadeDuration?: number;
     /** Default sound URL played when any option is clicked (before resolution), if the option has no clickSoundId. */
     defaultClickSoundUrl?: string;

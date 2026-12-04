@@ -29,6 +29,21 @@ export default function SettingsAudio({ settings, onChange, storyId }: SettingsA
             </div>
 
             <div className="form-group">
+                <label className="form-label">Character Menu Music</label>
+                <SmartArea
+                    storyId={storyId}
+                    value={settings.menuMusicTrackId || ''}
+                    onChange={v => onChange('menuMusicTrackId', v || undefined)}
+                    entityType="music"
+                    placeholder="Use the normal location and world fallback"
+                    minHeight="38px"
+                />
+                <p className="special-desc">
+                    Plays on the character selection screen. Supports comma-separated track IDs and ScribeScript.
+                </p>
+            </div>
+
+            <div className="form-group">
                 <label className="form-label">Music Fade Duration (ms)</label>
                 <input
                     type="number"

@@ -161,7 +161,9 @@ export function getStrudelEngine(origin?: string): Promise<StrudelEngine> {
             return Promise.resolve();
         };
 
+        let evaluationRequest = 0;
         const wrappedEvaluate: StrudelEngine['evaluate'] = async (code, autoplay) => {
+            const request = ++evaluationRequest;
             console.log('[StrudelEngine] evaluate called:', { codeLength: code.length, autoplay, audioContextState: realCtx.state });
             // Log first 200 chars of code to see what's being evaluated
             console.log('[StrudelEngine] Code snippet:', code.substring(0, Math.min(200, code.length)));
@@ -176,6 +178,7 @@ export function getStrudelEngine(origin?: string): Promise<StrudelEngine> {
                     // Continue anyway - evaluate will likely fail but we let it throw
                 }
             }
+            if (request !== evaluationRequest) return;
             try {
                 await (mod.evaluate as StrudelEngine['evaluate'])(code, autoplay);
                 console.log('[StrudelEngine] evaluate succeeded');
@@ -186,6 +189,7 @@ export function getStrudelEngine(origin?: string): Promise<StrudelEngine> {
         };
 
         const wrappedHush = () => {
+            evaluationRequest++;
             console.log('[StrudelEngine] hush called');
             mod.hush();
         };
