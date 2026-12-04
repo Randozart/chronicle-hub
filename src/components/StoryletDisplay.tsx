@@ -476,6 +476,8 @@ export default function StoryletDisplay({
                         }
                     }
                     const evaluatedName = evalText(option.name);
+                    const description = option.short ? evalText(option.short) : '';
+                    const showHeading = !description.trim() || !option.tags?.includes('prose-first');
 
                     return (
                         <button 
@@ -492,7 +494,7 @@ export default function StoryletDisplay({
                                             code={option.image_code} 
                                             imageLibrary={imageLibrary} 
                                             type="icon" 
-                                            alt={evaluatedName}
+                                            alt={showHeading ? evaluatedName : ''}
                                             className="option-image"
                                             evaluateText={evalText}
                                         />
@@ -500,12 +502,14 @@ export default function StoryletDisplay({
                                 )}
                                 <div className="option-text-wrapper">
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                                        <h3 style={{ margin: 0, padding: 0 }}>
-                                            <FormattedText text={evaluatedName} />
-                                        </h3>
+                                        {showHeading && (
+                                            <h3 style={{ margin: 0, padding: 0 }}>
+                                                <FormattedText text={evaluatedName} />
+                                            </h3>
+                                        )}
                                         {costDisplay}
                                     </div>
-                                    {option.short && <div className="option-short-desc"><FormattedText text={evalText(option.short)} /></div>}
+                                    {description && <div className="option-short-desc"><FormattedText text={description} /></div>}
                                     {option.meta && <div className="option-meta-text"><FormattedText text={evalText(option.meta)} /></div>}
                                     {option.skillCheckText && (
                                         <p className="option-skill-check" style={{ color: option.chance !== null ? (option.chance > 80 ? '#2ecc71' : option.chance < 40 ? '#e74c3c' : '#f1c40f') : 'inherit' }}>

@@ -13,7 +13,11 @@ interface Props {
     imageLibrary: Record<string, ImageDefinition>;
     settings: WorldSettings;
     onClose: () => void;
-    onUpdate: (newQualities: PlayerQualities) => void;
+    onUpdate: (
+        newQualities: PlayerQualities,
+        newDefinitions?: Record<string, QualityDefinition>,
+        newEquipment?: Record<string, string | null>
+    ) => void;
     storyId: string;
     characterId: string;
     worldState: PlayerQualities;
@@ -55,7 +59,7 @@ export default function MarketInterface({ market, qualities, qualityDefs, imageL
             
             const data = await res.json();
             if (res.ok) {
-                onUpdate(data.newQualities);
+                onUpdate(data.newQualities, undefined, data.equipment);
                 setSelectedListing(null); 
                 setQuantity(1);
             } else {
