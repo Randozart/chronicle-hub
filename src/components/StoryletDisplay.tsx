@@ -166,24 +166,21 @@ export default function StoryletDisplay({
                 body: JSON.stringify({ storyletId: storylet.id, optionId: option.id, storyId, characterId, guestState: isGuestMode ? character : undefined, targetCharacterId })
             });
 
-            if (response.status === 409) {
-                const data = await response.json();
-                if (data.redirectId) {
-                    onFinish(qualities, data.redirectId);
+            if (!response.ok) {
+                const rejected = await response.json().catch(() => ({}));
+                if (response.status === 409 && rejected.redirectId) {
+                    onFinish(qualities, rejected.redirectId);
                     return;
                 }
-            }
-
-            if (!response.ok) {
-                // Every non-ok resolve response carries { error }: 429 not enough
-                // actions, 403 option/location/maintenance, 400/404 addressing.
-                // Surface the server's message instead of crashing on raw text.
-                const errData = await response.json().catch(() => ({}) as { error?: string });
-                console.error('Resolve rejected:', response.status, errData);
-                alert(errData.error || 'That door is stuck. Try again.');
+                if (rejected.expiredOpportunity) {
+                    onFinish(rejected.newQualities, undefined, undefined, rejected.equipment, rejected.pendingEvents);
+                    return;
+                }
+                console.error('Resolve rejected:', response.status, rejected);
+                alert(rejected.error || 'That door is stuck. Try again.');
                 return;
             }
-            
+
             const data = await response.json();
             
             if (data.error && !data.result) {

@@ -349,9 +349,12 @@ export const validateOpportunityHand = (
         return true;
     });
 
-    // Update character if hand changed
     if (validHand.length !== currentHand.length) {
         character.opportunityHands[deckId] = validHand;
+        const activeId = character.currentStoryletId;
+        if (activeId && currentHand.includes(activeId) && !validHand.includes(activeId)) {
+            character.currentStoryletId = '';
+        }
     }
 
     return character;

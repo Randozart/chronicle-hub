@@ -5,6 +5,7 @@ import clientPromise from '@/engine/database';
 import { v4 as uuidv4 } from 'uuid';
 import { getContent, getAutofireStorylets } from '@/engine/contentCache'; 
 import { getCharacter, saveCharacterState, regenerateActions, processScheduledUpdates, checkLivingStories, enforceEquipmentVisibility } from '@/engine/characterService';
+import { isHeldOpportunity, isExpiredOpportunity } from '@/engine/opportunityEligibility';
 import { GameEngine } from '@/engine/gameEngine';
 import { getEvent, getWorldState } from '@/engine/worldService'; 
 import { applyWorldUpdates, processAutoEquip } from '@/engine/resolutionService';
@@ -65,21 +66,26 @@ export async function POST(request: NextRequest) {
         }
         
         if ('deck' in storyletDef) {
-            const hand = character.opportunityHands?.[storyletDef.deck] || [];
-            // A card reached as the current event (e.g. via a pass_redirect from a storylet, like
-            // the office fridge sending you to the noodle bar) is playable even though it was never
-            // drawn into the hand.
+            const held = isHeldOpportunity(character, storyletDef);
             const isActiveEvent = character.currentStoryletId === storyletDef.id;
-            if (!hand.includes(storyletDef.id) && !isActiveEvent) {
+            if (!held && !isActiveEvent) {
                 return NextResponse.json({ error: 'This card is not in your hand.' }, { status: 403 });
             }
-            // Stale-card enforcement: draw_condition is re-checked at resolve so a card whose
-            // moment has passed can't be played out of a lingering hand (validateOpportunityHand
-            // only prunes at draw/hand-load). keep_if_invalid cards ride anyway; redirect-target
-            // cards bypass via the active-event path above.
-            if (!isActiveEvent && !storyletDef.keep_if_invalid && storyletDef.draw_condition &&
-                !engine.evaluateCondition(storyletDef.draw_condition)) {
-                return NextResponse.json({ error: 'The moment for this has passed.' }, { status: 403 });
+            if (held && isExpiredOpportunity(storyletDef, engine)) {
+                if (isActiveEvent && userId !== 'guest') {
+                    const client = await clientPromise;
+                    await client.db(process.env.MONGODB_DB_NAME || 'chronicle-hub-db')
+                        .collection<CharacterDocument>('characters')
+                        .updateOne({ characterId, userId, storyId, currentStoryletId: storyletDef.id },
+                            { $set: { currentStoryletId: '' } });
+                }
+                return NextResponse.json({
+                    error: 'The moment for this has passed.',
+                    expiredOpportunity: true,
+                    newQualities: character.qualities,
+                    equipment: character.equipment,
+                    pendingEvents: character.pendingEvents,
+                }, { status: 403 });
             }
         }
         const pendingAutofires = await getAutofireStorylets(storyId);

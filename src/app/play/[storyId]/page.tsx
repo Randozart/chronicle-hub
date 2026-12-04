@@ -8,6 +8,7 @@ import { Storylet, Opportunity, LocationDefinition, CharacterDocument } from '@/
 import GameHub from '@/components/GameHub';
 import { regenerateAllDecks } from '@/engine/deckService';
 import { DeckState, getDeckStates } from '@/engine/deckLogic';
+import { isExpiredHeldEvent } from '@/engine/opportunityEligibility';
 import { GameEngine } from '@/engine/gameEngine';
 
 function serialize<T>(data: T): T {
@@ -61,47 +62,26 @@ export default async function PlayPage({ params, searchParams }: Props) {
         character = regenerateAllDecks(character, gameData);
         character = await checkLivingStories(character);
 
-        await saveCharacterState(character);
-
         const locDef = gameData.locations[character.currentLocationId];
         initialLocation = locDef || null;
 
-        if (character.opportunityHands) {
-            const allCardIds = Object.values(character.opportunityHands).flat();
-            
-            initialHand = allCardIds.map(id => {
-                const def = allContent.find(s => s.id === id);
-                return def as Opportunity;
-            }).filter((item): item is Opportunity => !!item);
-        }
-        
+        const engine = new GameEngine(character.qualities, {
+            ...gameData,
+            qualities: { ...gameData.qualities, ...character.dynamicQualities },
+        }, character.equipment, worldState);
+
+        const autofires = await getAutofireStorylets(storyId, isPlaytest, isPlaytest);
         if (character.currentStoryletId) {
-             const autofires = await getAutofireStorylets(storyId, isPlaytest, isPlaytest);
-             const evt = autofires.find(s => s.id === character?.currentStoryletId) 
-                 || allContent.find(s => s.id === character?.currentStoryletId);
-             
-            if (evt) activeEvent = evt;
-        } 
-        else if (character && !activeEvent) {
-            const autofires = await getAutofireStorylets(storyId, isPlaytest, isPlaytest);
-            
-            const mergedQualityDefs = {
-                ...gameData.qualities,
-                ...(character?.dynamicQualities || {}) 
-            };
-            
-            const tempConfig = {
-                ...gameData,
-                qualities: mergedQualityDefs
-            };
+            const event = autofires.find(s => s.id === character?.currentStoryletId)
+                || allContent.find(s => s.id === character?.currentStoryletId);
+            if (event && !isExpiredHeldEvent(character, event, engine)) {
+                activeEvent = event;
+            } else {
+                character.currentStoryletId = '';
+            }
+        }
 
-            const engine = new GameEngine(
-                character.qualities, 
-                tempConfig, 
-                character.equipment, 
-                worldState
-            );
-
+        if (!activeEvent) {
             const eligible = autofires.filter(s => {
                 const loc = (s as any).location;
                 if (loc) {
@@ -122,6 +102,16 @@ export default async function PlayPage({ params, searchParams }: Props) {
             }
         }
 
+        if (character.opportunityHands) {
+            const allCardIds = Object.values(character.opportunityHands).flat();
+
+            initialHand = allCardIds.map(id => {
+                const def = allContent.find(s => s.id === id);
+                return def as Opportunity;
+            }).filter((item): item is Opportunity => !!item);
+        }
+
+        await saveCharacterState(character);
         deckStates = getDeckStates(character, gameData, allContent);
     }
 

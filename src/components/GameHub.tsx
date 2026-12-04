@@ -8,6 +8,7 @@ import ElysiumLayout from './layouts/ElysiumLayout';
 import TabletopLayout from './layouts/TabletopLayout';
 import CinematicLayout from './layouts/CinematicLayout';
 import MapModal from './MapModal';
+import { isExpiredHeldEvent, isExpiredOpportunity } from '@/engine/opportunityEligibility';
 import { GameEngine } from '@/engine/gameEngine';
 import CharacterLobby from './CharacterLobby';
 import CharacterSheet from './CharacterSheet';
@@ -431,6 +432,18 @@ export default function GameHub(props: GameHubProps) {
     const renderEngineRef = useRef<GameEngine>(renderEngine);
     useEffect(() => { renderEngineRef.current = renderEngine; }, [renderEngine]);
 
+    useEffect(() => {
+        if (!character || !activeEvent || activeResolution || isLoading ||
+            !isExpiredHeldEvent(character, activeEvent, renderEngine)) return;
+
+        const autofire = findEligibleAutofire(renderEngine, props.storyletDefs, character.currentLocationId);
+        setActiveEvent(autofire);
+        setEventSource('story');
+        setCharacter(prev => prev?.currentStoryletId === activeEvent.id
+            ? { ...prev, currentStoryletId: autofire?.id ?? '' }
+            : prev);
+    }, [character, activeEvent, activeResolution, isLoading, renderEngine, props.storyletDefs]);
+
     const getBaseCatName = (catRaw: string) => {
         const cat = catRaw.trim();
         const m = cat.match(/^(.+?)\s*\*(?:\s*\d+)?$/);
@@ -488,7 +501,6 @@ export default function GameHub(props: GameHubProps) {
             if (stored) {
                 try {
                     const parsed = JSON.parse(stored);
-                    setCharacter(parsed);
                     if (parsed.currentLocationId && props.locations[parsed.currentLocationId]) {
                         setLocation(props.locations[parsed.currentLocationId]);
                     }
@@ -514,18 +526,24 @@ export default function GameHub(props: GameHubProps) {
                         parsed.equipment || {},
                         props.worldState
                     );
-                    const autofire = findEligibleAutofire(guestEngine, props.storyletDefs, parsed.currentLocationId);
-                    if (autofire && !parsed.currentStoryletId) {
-                        // Select the loaded definition directly: showEvent still
-                        // captures the previous character until React commits.
+                    const savedCard = props.opportunityDefs[parsed.currentStoryletId];
+                    const expired = savedCard && isExpiredHeldEvent(parsed, savedCard, guestEngine);
+                    if (expired) parsed.currentStoryletId = '';
+                    setCharacter(parsed);
+                    setHand((Object.values(parsed.opportunityHands ?? {}) as string[][]).flat()
+                        .map(id => props.opportunityDefs[id]).filter(Boolean));
+                    const nextEvent = parsed.currentStoryletId
+                        ? savedCard
+                        : findEligibleAutofire(guestEngine, props.storyletDefs, parsed.currentLocationId);
+                    if (nextEvent) {
                         setEventSource('story');
                         setActiveResolution(null);
-                        setActiveEvent(autofire);
+                        setActiveEvent(nextEvent);
                     }
                 } catch (e) { console.error("Guest load error", e); }
             }
         }
-    }, [isGuestMode, props.storyId, props.initialCharacter, props.locations, props.isMenu]);
+    }, [isGuestMode, props.storyId, props.initialCharacter, props.locations, props.isMenu, props.opportunityDefs]);
 
     useEffect(() => {
         if (isGuestMode && character) {
@@ -1089,14 +1107,7 @@ export default function GameHub(props: GameHubProps) {
                                     {renderEngine.evaluateText(deckTitle)}
                                 </h3>
                                 <OpportunityHand
-                                    hand={hand.filter(c => c.deck === deckId &&
-                                        // Stale cards hide from display the moment their
-                                        // draw_condition lapses (validateOpportunityHand
-                                        // prunes them from storage at the next draw; the
-                                        // resolve route 403s them regardless).
-                                        (c.keep_if_invalid || !c.draw_condition ||
-                                         renderEngine.evaluateCondition(c.draw_condition)))
-                                }
+                                    hand={hand.filter(c => c.deck === deckId && !isExpiredOpportunity(c, renderEngine))}
                                     hasCandidates={hasCandidates} 
                                     onCardClick={showEvent} 
                                     onDrawClick={() => handleDrawForDeck(deckId)} 
