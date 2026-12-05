@@ -7,6 +7,10 @@ declare module '@strudel/web' {
 
     export function evaluate(code: string, autoplay?: boolean): Promise<void>;
     export function hush(): void;
+    export function renderPatternAudio(
+        pattern: unknown, cps: number, begin: number, end: number, sampleRate: number,
+        maxPolyphony: number, multiChannelOrbits: boolean, downloadName: string,
+    ): Promise<void>;
 
     /** Load sample banks from a URL or inline object. */
     export function samples(src: string | Record<string, string | string[]>): Promise<void>;

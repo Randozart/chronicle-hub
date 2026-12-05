@@ -169,3 +169,14 @@ export function preprocessStrudelSource(
         }
     });
 }
+
+/** Finds the distinct numeric and text quality references in score templates. */
+export function extractStrudelVariables(source: string): string[] {
+    const names = new Set<string>();
+    for (const [, expression] of source.matchAll(/\{\{([\s\S]*?)\}\}/g)) {
+        for (const [reference] of expression.matchAll(/\$\$?[a-zA-Z_][a-zA-Z0-9_]*/g)) {
+            names.add(reference);
+        }
+    }
+    return [...names];
+}

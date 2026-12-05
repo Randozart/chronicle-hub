@@ -3,14 +3,14 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { LigatureTrack } from '@/engine/audio/models';
-import { PlayerQualities, QualityDefinition } from '@/engine/models';
-import { preprocessStrudelSource } from '@/engine/audio/strudelPreprocessor';
+import { PlayerQualities, QualityType } from '@/engine/models';
+import { extractStrudelVariables, preprocessStrudelSource } from '@/engine/audio/strudelPreprocessor';
 import { highlightStrudel } from '@/utils/strudelHighlighter';
 import { getStrudelEngine, StrudelEngine, TriggerLocation } from '@/engine/audio/strudelEngine';
 import { useDebounce } from '@/hooks/useDebounce';
 import dynamic from 'next/dynamic';
-import ScribeDebugger from '@/components/admin/ScribeDebugger';
-import { LightningIcon, BookmarkIcon } from '@/components/icons/Icons';
+import { downloadStrudelRender, maxRenderCycles, maxRenderSeconds, minRenderCycles } from '@/engine/audio/strudelRender';
+import { BookmarkIcon } from '@/components/icons/Icons';
 
 const ScribeEditor = dynamic(() => import('@/components/admin/ScribeEditor'), { ssr: false });
 
@@ -45,21 +45,6 @@ function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** Extract all $varName references from inside {{...}} ScribeScript blocks. */
-function extractScribeVarNames(source: string): string[] {
-    const names = new Set<string>();
-    const blockRe = /\{\{([\s\S]*?)\}\}/g;
-    let block: RegExpExecArray | null;
-    while ((block = blockRe.exec(source)) !== null) {
-        const varRe = /\$\$?([a-zA-Z_][a-zA-Z0-9_]*)/g;
-        let v: RegExpExecArray | null;
-        while ((v = varRe.exec(block[1])) !== null) {
-            names.add(v[1]);
-        }
-    }
-    return [...names];
 }
 
 /** Extract all sample base-names referenced via s("...") in Strudel code. */
@@ -269,7 +254,7 @@ function SyntaxHintPanel() {
                 fontStyle: 'italic',
             }}>
                 Templates are substituted each time ▶ Evaluate &amp; Play is clicked.
-                Use the ScribeScript Tester tab below to set mock quality values.
+                Use Variables & Render below to set preview and export values.
             </div>
         </div>
     );
@@ -282,21 +267,23 @@ function SyntaxHintPanel() {
 interface DebugRow { key: string; value: string; }
 interface QualityPreset { name: string; rows: DebugRow[]; }
 
-interface ScribeScriptTabProps {
-    onUpdate: (qualities: PlayerQualities, defs: Record<string, QualityDefinition>) => void;
-    storyId?: string;
-    rawSource: string;
-    mockQualities: PlayerQualities;
+interface ScoreVariable {
+    reference: string;
+    value: string;
+    origin: 'Override' | 'Character creation' | 'Fallback';
 }
 
-function ScribeScriptTab({ onUpdate, storyId, rawSource, mockQualities }: ScribeScriptTabProps) {
-    const [players, setPlayers] = useState<any[]>([]);
+interface ScribeScriptTabProps {
+    storyId?: string;
+    variables: ScoreVariable[];
+    setOverrides: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+    defaultsStatus: 'loading' | 'ready' | 'unavailable';
+}
+
+function ScribeScriptTab({ storyId, variables, setOverrides, defaultsStatus }: ScribeScriptTabProps) {
+    const [players, setPlayers] = useState<{ _id?: string; name?: string; username?: string; qualities?: PlayerQualities }[]>([]);
     const [showPicker, setShowPicker] = useState(false);
     const [isLoadingPlayers, setIsLoadingPlayers] = useState(false);
-
-    // Character import — owns the imported rows and reset key for ScribeDebugger
-    const [importedRows, setImportedRows] = useState<DebugRow[] | undefined>(undefined);
-    const [importResetKey, setImportResetKey] = useState(0);
 
     // Quality presets (saved to localStorage per story)
     const presetsKey = `strudel-quality-presets-${storyId ?? 'global'}`;
@@ -316,50 +303,28 @@ function ScribeScriptTab({ onUpdate, storyId, rawSource, mockQualities }: Scribe
     const handleSavePreset = useCallback(() => {
         const name = newPresetName.trim();
         if (!name) return;
-        const currentRows: DebugRow[] = Object.entries(mockQualities).map(([key, q]) => ({
-            key,
-            value: (q as any).stringValue && (q as any).level === 0
-                ? String((q as any).stringValue)
-                : String((q as any).level ?? 0),
-        }));
+        const currentRows = variables.map(({ reference, value }) => ({ key: reference, value }));
         const updated = [...presets.filter(p => p.name !== name), { name, rows: currentRows }];
         setPresets(updated);
         savePresetsToStorage(updated);
         setNewPresetName('');
-    }, [newPresetName, mockQualities, presets, savePresetsToStorage]);
+    }, [newPresetName, variables, presets, savePresetsToStorage]);
 
-    const handleLoadPreset = useCallback((preset: QualityPreset) => {
-        setImportedRows(preset.rows);
-        setImportResetKey(k => k + 1);
+    const handleLoadPreset = (preset: QualityPreset) => {
+        const saved = new Map(preset.rows.map(row => [row.key, row.value]));
+        const rows = variables.flatMap(({ reference }) => {
+            const value = saved.get(reference) ?? saved.get(reference.replace(/^\$+/, ''));
+            return value === undefined ? [] : [[reference, value] as const];
+        });
+        setOverrides(Object.fromEntries(rows));
         setShowPresets(false);
-    }, []);
+    };
 
     const handleDeletePreset = useCallback((name: string) => {
         const updated = presets.filter(p => p.name !== name);
         setPresets(updated);
         savePresetsToStorage(updated);
     }, [presets, savePresetsToStorage]);
-
-    // Compute which $vars are used in source but not yet in mock qualities
-    const usedVarNames = useMemo(() => extractScribeVarNames(rawSource), [rawSource]);
-    const undefinedVarNames = useMemo(
-        () => usedVarNames.filter(name => !(name in mockQualities)),
-        [usedVarNames, mockQualities],
-    );
-
-    // Add all missing $vars from source into the debugger (preserves existing values)
-    const handleExtractVars = useCallback(() => {
-        if (undefinedVarNames.length === 0) return;
-        const existingRows: DebugRow[] = Object.entries(mockQualities).map(([key, q]) => ({
-            key,
-            value: (q as any).stringValue && (q as any).level === 0
-                ? String((q as any).stringValue)
-                : String((q as any).level ?? 0),
-        }));
-        const newRows: DebugRow[] = undefinedVarNames.map(name => ({ key: name, value: '0' }));
-        setImportedRows([...existingRows, ...newRows]);
-        setImportResetKey(k => k + 1);
-    }, [undefinedVarNames, mockQualities]);
 
     const handleOpenPicker = async () => {
         if (!storyId) return;
@@ -376,15 +341,12 @@ function ScribeScriptTab({ onUpdate, storyId, rawSource, mockQualities }: Scribe
         setShowPicker(p => !p);
     };
 
-    const handleSelectCharacter = (player: any) => {
-        const rows: DebugRow[] = Object.entries(player.qualities ?? {})
-            .map(([key, q]: [string, any]) => ({
-                key,
-                value: (q.stringValue && q.level === 0) ? String(q.stringValue) : String(q.level ?? 0),
-            }))
-            .filter((r: DebugRow) => r.key);
-        setImportedRows(rows);
-        setImportResetKey(k => k + 1);
+    const handleSelectCharacter = (player: (typeof players)[number]) => {
+        const values = variables.flatMap(({ reference }) => {
+            const value = readQualityReference(player.qualities ?? {}, reference);
+            return value === undefined ? [] : [[reference, value] as const];
+        });
+        setOverrides(Object.fromEntries(values));
         setShowPicker(false);
     };
 
@@ -401,43 +363,12 @@ function ScribeScriptTab({ onUpdate, storyId, rawSource, mockQualities }: Scribe
                 background: 'var(--tool-bg)',
             }}>
                 <span style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--tool-text-dim)' }}>
-                    Mock Qualities
+                    Score variables
                 </span>
-                {undefinedVarNames.length > 0 && (
-                    <span
-                        title={`Used in source but not yet defined: $${undefinedVarNames.join(', $')}`}
-                        style={{
-                            background: 'rgba(224,175,104,0.12)',
-                            border: '1px solid var(--warning-color)',
-                            color: 'var(--warning-color)',
-                            borderRadius: '4px',
-                            padding: '0.1rem 0.4rem',
-                            fontSize: '0.72rem',
-                            whiteSpace: 'nowrap',
-                            cursor: 'default',
-                        }}
-                    >
-                        ⚠ {undefinedVarNames.length} undefined
-                    </span>
-                )}
-                {undefinedVarNames.length > 0 && (
-                    <button
-                        onClick={handleExtractVars}
-                        title={`Add missing variables to mock qualities: $${undefinedVarNames.join(', $')}`}
-                        style={{
-                            background: 'transparent',
-                            border: '1px solid var(--tool-border)',
-                            color: 'var(--tool-text-dim)',
-                            borderRadius: '4px',
-                            padding: '0.25rem 0.55rem',
-                            cursor: 'pointer',
-                            fontSize: '0.82rem',
-                            fontFamily: 'inherit',
-                            whiteSpace: 'nowrap',
-                        }}
-                    >
-                        <LightningIcon width={12} height={12} /> Extract $vars
-                    </button>
+                {defaultsStatus === 'loading' && <span role="status">Loading creation defaults…</span>}
+                {defaultsStatus === 'unavailable' && <span role="status">Creation defaults unavailable</span>}
+                {variables.some(variable => variable.origin === 'Override') && (
+                    <button type="button" onClick={() => setOverrides({})}>Reset values</button>
                 )}
                 {storyId && (
                     <button
@@ -627,16 +558,50 @@ function ScribeScriptTab({ onUpdate, storyId, rawSource, mockQualities }: Scribe
                 </div>
             )}
 
-            {/* Quality variable editor — fills remaining space */}
-            <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-                <ScribeDebugger
-                    onUpdate={onUpdate}
-                    initialRows={importedRows}
-                    resetKey={importResetKey}
-                />
+            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0.5rem 0.65rem' }}>
+                {variables.length === 0 && <p>No quality references in this score.</p>}
+                {variables.map(({ reference, value, origin }) => (
+                    <label key={reference} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.3rem' }}>
+                        <code>{reference}</code>
+                        <input aria-label={reference} value={value}
+                            inputMode={reference.startsWith('$$') ? 'text' : 'decimal'}
+                            onChange={event => {
+                                const nextValue = event.target.value;
+                                setOverrides(previous => ({ ...previous, [reference]: nextValue }));
+                            }} />
+                        <small>{origin}</small>
+                    </label>
+                ))}
             </div>
         </div>
     );
+}
+
+/** Reads one typed quality reference without coercing text that looks like a number. */
+function readQualityReference(qualities: PlayerQualities, reference: string): string | undefined {
+    const text = reference.startsWith('$$');
+    const quality = qualities[reference.slice(text ? 2 : 1)];
+    if (!quality) return undefined;
+    if (text) return 'stringValue' in quality ? quality.stringValue : undefined;
+    return 'level' in quality ? String(quality.level) : undefined;
+}
+
+/** Applies the editor's typed values through the same quality context used by live playback. */
+function buildScoreQualities(variables: ScoreVariable[]): PlayerQualities {
+    const qualities: PlayerQualities = Object.create(null);
+    for (const { reference, value } of variables) {
+        const text = reference.startsWith('$$');
+        const qualityId = reference.slice(text ? 2 : 1);
+        const previous = qualities[qualityId];
+        qualities[qualityId] = {
+            ...previous,
+            qualityId,
+            ...(text
+                ? { type: QualityType.String, stringValue: value }
+                : { type: QualityType.Counter, level: Number(value) }),
+        } as PlayerQualities[string];
+    }
+    return qualities;
 }
 
 // ---------------------------------------------------------------------------
@@ -674,7 +639,46 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
     }, []);
 
     // Mock qualities for ScribeScript tester
-    const [mockQualities, setMockQualities] = useState<PlayerQualities>({});
+    const [overrides, setOverrides] = useState<Record<string, string>>({});
+    const [creationDefaults, setCreationDefaults] = useState<PlayerQualities>({});
+    const [defaultsStatus, setDefaultsStatus] = useState<ScribeScriptTabProps['defaultsStatus']>('ready');
+    const [showRender, setShowRender] = useState(false);
+    const [cycles, setCycles] = useState('8');
+    const [isRendering, setIsRendering] = useState(false);
+    const [renderMessage, setRenderMessage] = useState('');
+    const variables = useMemo(() => extractStrudelVariables(rawSource).map((reference): ScoreVariable => {
+        const inferred = readQualityReference(creationDefaults, reference);
+        const fallback = reference.startsWith('$$') ? '' : '0';
+        if (Object.hasOwn(overrides, reference)) return { reference, value: overrides[reference], origin: 'Override' };
+        return { reference, value: inferred ?? fallback, origin: inferred === undefined ? 'Fallback' : 'Character creation' };
+    }), [rawSource, overrides, creationDefaults]);
+    const invalidVariable = variables.find(({ reference, value }) =>
+        !reference.startsWith('$$') && (!value.trim() || !Number.isFinite(Number(value)))
+    );
+
+    useEffect(() => {
+        setCreationDefaults({});
+        if (!storyId) {
+            setDefaultsStatus('ready');
+            return;
+        }
+        const controller = new AbortController();
+        setDefaultsStatus('loading');
+        fetch(`/api/admin/audio/creation-defaults?storyId=${encodeURIComponent(storyId)}`, { signal: controller.signal })
+            .then(response => {
+                if (!response.ok) throw new Error('Creation defaults unavailable.');
+                return response.json();
+            })
+            .then(values => {
+                if (controller.signal.aborted) return;
+                setCreationDefaults(values);
+                setDefaultsStatus('ready');
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) setDefaultsStatus('unavailable');
+            });
+        return () => controller.abort();
+    }, [storyId]);
 
     // Resizable pane splits — leftPct = source width %, bottomPct = bottom panel height %
     const [leftPct, setLeftPct] = useState(42);
@@ -721,6 +725,8 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
     useEffect(() => {
         const s = data.source || DEFAULT_STRUDEL_SOURCE;
         setRawSource(s);
+        setOverrides({});
+        setRenderMessage('');
         // Stop any currently playing preview when switching tracks
         strudelEngineRef.current?.hush();
         strudelEngineRef.current?.setLocationCallback(null);
@@ -759,30 +765,14 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
     // ── Build final code for the REPL ─────────────────────────────────────────
     const buildFinalCode = useCallback((source: string, qualities: PlayerQualities): string => {
         const processed = preprocessStrudelSource(source, qualities);
-        const origin = typeof window !== 'undefined' ? window.location.origin : '';
-
-        // Scan both raw and processed code so ScribeScript conditionals don't hide names
         const referenced = new Set([...extractSampleNames(source), ...extractSampleNames(processed)]);
-
-        const lines: string[] = [];
-
-        // Local library samples — load via URL endpoint so Strudel fetches the strudel.json
-        // format at runtime. This avoids inline URL strings with slashes that trigger
-        // Strudel's mini-notation parser on the source code.
-        lines.push(`samples('${origin}/strudel-samples');`);
-
-        // Cloud-uploaded samples — inline as single-string entries (only referenced ones)
-        const cloudEntries: string[] = [];
-        for (const s of samples) {
-            if (!referenced.has(s.id)) continue;
-            cloudEntries.push(`  "${s.id}": "${s.url}"`);
-        }
-        if (cloudEntries.length > 0) {
-            lines.push(`samples({\n${cloudEntries.join(',\n')}\n});`);
-        }
-
-        return `${lines.join('\n')}\n\n${processed}`;
-    }, [samples]); // localGroups no longer needed — local samples load via URL
+        const cloudSamples = Object.fromEntries(
+            samples.filter(sample => referenced.has(sample.id)).map(sample => [sample.id, sample.url])
+        );
+        return Object.keys(cloudSamples).length
+            ? `await samples(${JSON.stringify(cloudSamples)});\n\n${processed}`
+            : processed;
+    }, [samples]);
 
     // ── Live highlight trigger — fires on each Strudel scheduler event ─────────
     const handleLocationTrigger = useCallback((locations: TriggerLocation[]) => {
@@ -804,14 +794,15 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
 
     // ── Evaluate & Play — always uses mock qualities from ScribeScript tester ──
     const handleSendToStrudel = useCallback(() => {
-        const code = buildFinalCode(rawSource, mockQualities);
+        if (invalidVariable) return;
+        const code = buildFinalCode(rawSource, buildScoreQualities(variables));
         setLastSentCode(code);
         strudelEngineRef.current?.evaluate(code).catch(e =>
             console.warn('[StrudelEditor] evaluate error:', e)
         );
         strudelEngineRef.current?.setLocationCallback(handleLocationTrigger);
         setIsPlaying(true);
-    }, [rawSource, mockQualities, buildFinalCode, handleLocationTrigger]);
+    }, [rawSource, variables, invalidVariable, buildFinalCode, handleLocationTrigger]);
 
     // ── Stop ───────────────────────────────────────────────────────────────────
     const handleStop = useCallback(() => {
@@ -820,10 +811,29 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
         setIsPlaying(false);
     }, []);
 
-    // ── ScribeDebugger update handler ─────────────────────────────────────────
-    const handleDebuggerUpdate = useCallback((qualities: PlayerQualities, _defs: Record<string, QualityDefinition>) => {
-        setMockQualities(qualities);
-    }, []);
+    const handleRender = async () => {
+        if (isRendering || invalidVariable) return;
+        const cycleCount = Number(cycles);
+        if (!Number.isInteger(cycleCount) || cycleCount < minRenderCycles || cycleCount > maxRenderCycles) {
+            setRenderMessage(`Enter a whole number from ${minRenderCycles} to ${maxRenderCycles}.`);
+            return;
+        }
+        const code = buildFinalCode(rawSource, buildScoreQualities(variables));
+        if (/\{\{[\s\S]*?\}\}/.test(code)) {
+            setRenderMessage('Check the unresolved ScribeScript templates before rendering.');
+            return;
+        }
+        setIsRendering(true);
+        setRenderMessage('Rendering WAV…');
+        try {
+            await downloadStrudelRender({ type: 'strudel-render', code, cycles: cycleCount, name: data.name });
+            setRenderMessage('WAV downloaded.');
+        } catch (error) {
+            setRenderMessage(error instanceof Error ? error.message : 'Rendering failed.');
+        } finally {
+            setIsRendering(false);
+        }
+    };
 
     // ── Horizontal drag (source ↔ REPL) ───────────────────────────────────────
     const handleHDragStart = useCallback((e: React.MouseEvent) => {
@@ -992,6 +1002,7 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
 
                         {/* Evaluate & Play */}
                         <button
+                            disabled={Boolean(invalidVariable) || defaultsStatus === 'loading'}
                             onClick={handleSendToStrudel}
                             title="Substitute ScribeScript templates using mock quality values, then play in the Strudel engine"
                             style={{
@@ -1214,7 +1225,7 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
                                 whiteSpace: 'nowrap',
                             }}
                         >
-                            {tab === 'scribe' ? 'ScribeScript Tester' : 'Samples'}
+                            {tab === 'scribe' ? 'Variables & Render' : 'Samples'}
                             {tab === 'samples' && samples.length > 0 && (
                                 <span style={{
                                     marginLeft: '0.4rem',
@@ -1233,12 +1244,27 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
                 {/* Tab content — both always mounted, hidden via CSS to preserve state */}
                 <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
                     <div style={{ display: bottomTab === 'scribe' ? 'flex' : 'none', flexDirection: 'column', position: 'absolute', inset: 0, overflow: 'hidden' }}>
-                        <ScribeScriptTab
-                            onUpdate={handleDebuggerUpdate}
-                            storyId={storyId}
-                            rawSource={rawSource}
-                            mockQualities={mockQualities}
-                        />
+                        <div style={{ padding: '0.35rem 0.65rem' }}>
+                            <button type="button" onClick={() => setShowRender(previous => !previous)}
+                                aria-expanded={showRender}>Render WAV</button>
+                            {invalidVariable && <span role="status"> Enter a number for {invalidVariable.reference}.</span>}
+                            {showRender && (
+                                <div style={{ maxHeight: '8rem', overflowY: 'auto' }}>
+                                    <p>The WAV uses the values below and starts at cycle 0. Numeric fallbacks are 0 and text fallbacks are empty.</p>
+                                    <p>Use a complete musical phrase for a loop. The render ends at the cycle boundary and may cut off tails. Maximum duration is {maxRenderSeconds} seconds.</p>
+                                    <p>For in-game playback, a rendered loop can replace a static score. A score with quality templates stays live so it can respond to the player.</p>
+                                    <label>Cycles <input type="number" min={minRenderCycles} max={maxRenderCycles} step={1}
+                                        value={cycles} onChange={event => setCycles(event.target.value)} /></label>
+                                    <button type="button" onClick={handleRender}
+                                        disabled={isRendering || Boolean(invalidVariable) || defaultsStatus === 'loading'}>
+                                        Download WAV
+                                    </button>
+                                </div>
+                            )}
+                            {renderMessage && <span role="status"> {renderMessage}</span>}
+                        </div>
+                        <ScribeScriptTab storyId={storyId} variables={variables} setOverrides={setOverrides}
+                            defaultsStatus={defaultsStatus} />
                     </div>
                     <div style={{ display: bottomTab === 'samples' ? 'flex' : 'none', flexDirection: 'column', position: 'absolute', inset: 0, overflow: 'hidden' }}>
                         <SamplesPanel
