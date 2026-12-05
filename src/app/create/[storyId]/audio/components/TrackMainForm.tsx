@@ -85,11 +85,21 @@ export default function TrackMainForm({ initialData, onSave, onDelete, onDuplica
                     onFocus={e => (e.target.style.borderBottomColor = 'var(--tool-accent)')}
                     onBlur={e => (e.target.style.borderBottomColor = 'transparent')}
                 />
+                <label style={{ marginInlineStart: '1rem' }}>
+                    Rendered loop URL
+                    <input type="text" value={form.renderedUrl ?? ''}
+                        disabled={form.source.includes('{{')}
+                        onChange={event => handleChange('renderedUrl', event.target.value.trim())} />
+                </label>
             </div>
             <div style={{ flex: 1, minHeight: 0, width: '100%', display: 'flex', flexDirection: 'column' }}>
                 <StrudelEditor
                     data={form}
-                    onChange={(newSource) => handleChange('source', newSource)}
+                    onChange={newSource => {
+                        if (newSource === form.source) return;
+                        handleChange('source', newSource);
+                        if (form.renderedUrl) handleChange('renderedUrl', '');
+                    }}
                     storyId={storyId}
                 />
             </div>

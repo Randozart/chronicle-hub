@@ -19,7 +19,7 @@ export type TriggerLocation = { start: number; end: number };
 export type LocationCallback = (locations: TriggerLocation[]) => void;
 
 export type StrudelEngine = {
-    evaluate: (code: string, autoplay?: boolean) => Promise<void>;
+    evaluate: (code: string, autoplay?: boolean, shouldHush?: boolean) => Promise<void>;
     hush: () => void;
     /**
      * Frame-accurate volume ramp via the Web Audio API parameter scheduler.
@@ -162,7 +162,7 @@ export function getStrudelEngine(origin?: string): Promise<StrudelEngine> {
         };
 
         let evaluationRequest = 0;
-        const wrappedEvaluate: StrudelEngine['evaluate'] = async (code, autoplay) => {
+        const wrappedEvaluate: StrudelEngine['evaluate'] = async (code, autoplay, shouldHush = true) => {
             const request = ++evaluationRequest;
             console.log('[StrudelEngine] evaluate called:', { codeLength: code.length, autoplay, audioContextState: realCtx.state });
             // Log first 200 chars of code to see what's being evaluated
@@ -180,7 +180,7 @@ export function getStrudelEngine(origin?: string): Promise<StrudelEngine> {
             }
             if (request !== evaluationRequest) return;
             try {
-                await (mod.evaluate as StrudelEngine['evaluate'])(code, autoplay);
+                await (ls.evaluate as StrudelEngine['evaluate'])(code, autoplay, shouldHush);
                 console.log('[StrudelEngine] evaluate succeeded');
             } catch (err) {
                 console.error('[StrudelEngine] evaluate failed:', err);

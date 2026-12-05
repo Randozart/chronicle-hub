@@ -2,7 +2,7 @@
 
 import React, { useCallback, createContext, useContext, useEffect, useRef, useState } from 'react';
 import * as Tone from 'tone';
-import { ParsedTrack, InstrumentDefinition } from '@/engine/audio/models';
+import { ParsedTrack, InstrumentDefinition, LigatureTrack } from '@/engine/audio/models';
 import { getOrMakeInstrument, disposeInstruments, AnySoundSource } from '@/engine/audio/synth';
 import { LigatureParser } from '@/engine/audio/parser';
 import { PlayerQualities } from '@/engine/models';
@@ -34,16 +34,19 @@ interface AudioContextType {
     playStrudelTrack: (source: string, qualities?: PlayerQualities, sampleMap?: Record<string, string>, fadeDuration?: number) => void;
     /** Stop Strudel playback, optionally fading out first. */
     stopStrudelTrack: (fadeDuration?: number) => void;
-    /** True while the Strudel iframe has an active track loaded. */
+    /** True while the Strudel scheduler has an active track loaded. */
     isStrudelPlaying: boolean;
-    /** Re-evaluate the current Strudel track's ScribeScript templates against new quality values.
-     *  Attempts a live postMessage update first; falls back to an iframe src reload if the code changed. */
+    /** Apply changed ScribeScript templates while the current scheduler keeps running. */
     updateStrudelQualities: (newQualities: PlayerQualities) => void;
     /** Play a one-shot audio sample by URL (for sound stings / UI effects). */
     playSample: (url: string, volume?: number) => void;
     /** Player audio preferences — persisted to localStorage. */
     musicMuted: boolean;
     stopMusic: () => void;
+    claimWorldMusic: () => () => void;
+    playWorldMusic: (world: string, track: Pick<LigatureTrack, 'id' | 'source' | 'renderedUrl'>,
+        qualities: PlayerQualities, instruments: InstrumentDefinition[], fadeDuration: number) => void;
+    isMusicPlaying: boolean;
     musicNeedsActivation: boolean;
     enableMusic: () => void;
     setMusicMuted: (muted: boolean) => void;
@@ -64,8 +67,15 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     const [isInitialized, setIsInitialized] = useState(false);
     const [isLoadingSamples, setIsLoadingSamples] = useState(false);
     const [isStrudelPlaying, setIsStrudelPlaying] = useState(false);
-    const [musicNeedsActivation, setMusicNeedsActivation] = useState(false);
+    const [strudelNeedsActivation, setStrudelNeedsActivation] = useState(false);
+    const [renderedState, setRenderedState] = useState<'idle' | 'loading' | 'blocked' | 'playing'>('idle');
+    const renderedAudio = useRef<HTMLAudioElement | null>(null);
+    const worldMusic = useRef<{ world: string; id: string; source: string; url?: string } | null>(null);
+    const worldMusicOwner = useRef<symbol | null>(null);
+    const onWorldMusicExit = useRef<() => void>(() => {});
+
     const strudelRequestRef = useRef(0);
+    const strudelStartedRequestRef = useRef(0);
     /** Shared @strudel/web engine — null until the dynamic import resolves. */
     const strudelEngineRef = useRef<StrudelEngine | null>(null);
     /** Raw (unprocessed) Strudel source last passed to playStrudelTrack. */
@@ -76,8 +86,6 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     const pendingStrudelCodeRef = useRef<string>('');
     /** Processed code without the .gain() suffix — used to quickly re-apply a new volume level. */
     const preGainCodeRef = useRef<string>('');
-    /** Qualities snapshot used when replaying after a visibility/suspend recovery. */
-    const lastQualitiesRef = useRef<PlayerQualities>({});
     /** Sample map snapshot used when replaying after a visibility/suspend recovery. */
     const lastSampleMapRef = useRef<Record<string, string>>({});
     /** Whether Strudel is supposed to be playing (survives brief interruptions). */
@@ -276,7 +284,19 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         stop();
     };
 
+    const stopRenderedMusic = () => {
+        const audio = renderedAudio.current;
+        renderedAudio.current = null;
+        if (!audio) return;
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+        setRenderedState('idle');
+    };
+
     const stopMusic = () => {
+        worldMusic.current = null;
+        stopRenderedMusic();
         stopLigature();
         stopStrudelTrack();
     };
@@ -285,23 +305,69 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     // Strudel playback via @strudel/web
     // ------------------------------------------------------------------
 
+    useEffect(() => {
+        onWorldMusicExit.current = stopMusic;
+    });
+
+    const claimWorldMusic = useCallback(() => {
+        const owner = Symbol();
+        worldMusicOwner.current = owner;
+        return () => queueMicrotask(() => {
+            if (worldMusicOwner.current !== owner) return;
+            worldMusicOwner.current = null;
+            onWorldMusicExit.current();
+        });
+    }, []);
+
+    const resumeRenderedMusic = useCallback((audio: HTMLAudioElement) => {
+        audio.play().then(() => {
+            if (renderedAudio.current === audio) setRenderedState('playing');
+        }).catch((error: unknown) => {
+            if (renderedAudio.current !== audio) return;
+            if (error instanceof DOMException && error.name === 'NotAllowedError') setRenderedState('blocked');
+            else if (!(error instanceof DOMException && error.name === 'AbortError')) {
+                audio.dispatchEvent(new Event('error'));
+            }
+        });
+    }, []);
+
+    const [needsStrudel, setNeedsStrudel] = useState(false);
     const enableMusic = useCallback(() => {
         if (typeof window === 'undefined') return;
+        const audio = renderedAudio.current;
+        if (audio) {
+            if (audio.paused) resumeRenderedMusic(audio);
+            return;
+        }
+        if (!intendedPlayingRef.current) return;
         const resume = (engine: StrudelEngine) => {
             const context = engine.getAudioContext();
             if (context.state !== 'running') {
-                context.resume().catch(() => setMusicNeedsActivation(true));
+                context.resume().catch(() => setStrudelNeedsActivation(true));
             }
         };
         // Call resume in the gesture itself whenever the engine is ready.
         if (strudelEngineRef.current) resume(strudelEngineRef.current);
-        else getStrudelEngine(window.location.origin).then(resume).catch(() => {});
-    }, []);
+        else {
+            setNeedsStrudel(true);
+            getStrudelEngine(window.location.origin).then(resume).catch(() => {});
+        }
+    }, [resumeRenderedMusic]);
 
     useEffect(() => {
+        if (!needsStrudel) return;
         let active = true;
         let context: AudioContext | undefined;
-        const updateContext = () => setMusicNeedsActivation(context?.state !== 'running');
+        let hasRun = false;
+        const updateContext = () => {
+            const running = context?.state === 'running';
+            setStrudelNeedsActivation(!running);
+            if (!running) return;
+            if (hasRun && intendedPlayingRef.current && lastStrudelCodeRef.current) {
+                strudelEngineRef.current?.evaluate(lastStrudelCodeRef.current).catch(() => {});
+            }
+            hasRun = true;
+        };
         getStrudelEngine(window.location.origin).then(engine => {
             if (!active) return;
             strudelEngineRef.current = engine;
@@ -311,20 +377,29 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
             const pending = pendingStrudelCodeRef.current;
             if (pending) {
                 pendingStrudelCodeRef.current = '';
+                strudelStartedRequestRef.current = strudelRequestRef.current;
                 engine.evaluate(pending).catch(e =>
                     console.warn('[AudioProvider] Strudel evaluate error:', e)
                 );
                 setIsStrudelPlaying(true);
             }
         }).catch(err => {
-            if (active) console.error('[AudioProvider] Failed to initialize Strudel engine:', err);
+            if (active) {
+                setNeedsStrudel(false);
+                setStrudelNeedsActivation(true);
+                console.error('[AudioProvider] Failed to initialize Strudel engine:', err);
+            }
         });
-
-        window.addEventListener('click', enableMusic);
-        window.addEventListener('keydown', enableMusic);
         return () => {
             active = false;
             context?.removeEventListener('statechange', updateContext);
+        };
+    }, [needsStrudel]);
+
+    useEffect(() => {
+        window.addEventListener('click', enableMusic);
+        window.addEventListener('keydown', enableMusic);
+        return () => {
             window.removeEventListener('click', enableMusic);
             window.removeEventListener('keydown', enableMusic);
         };
@@ -358,34 +433,6 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // Monitor the Strudel AudioContext for unexpected suspension (iOS phone
-    // calls, system audio interruptions). Auto-resume when it transitions back
-    // to 'running' so music restores without user interaction.
-    // The engine initialises asynchronously, so we attach the listener inside
-    // the existing engine-init promise chain.
-    useEffect(() => {
-        if (typeof window === 'undefined') return;
-        let ctx: AudioContext | null = null;
-
-        getStrudelEngine(window.location.origin).then(engine => {
-            ctx = engine.getAudioContext();
-            let hasRun = ctx.state === 'running';
-            ctx.onstatechange = () => {
-                if (ctx?.state !== 'running') return;
-                if (hasRun && intendedPlayingRef.current) {
-                    const code = lastStrudelCodeRef.current;
-                    if (code) engine.evaluate(code).catch(() => {});
-                }
-                hasRun = true;
-            };
-        });
-
-        return () => {
-            if (ctx) ctx.onstatechange = null;
-        };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
     const buildFinalCode = (source: string, qualities: PlayerQualities, sampleMap: Record<string, string>, vol?: number): string => {
         const processed = preprocessStrudelSource(source, qualities);
         const lines: string[] = [];
@@ -405,13 +452,17 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     const setMusicVolume = (v: number) => {
         const clamped = Math.max(0, Math.min(1, v));
         setMusicVolumeState(clamped);
+        if (renderedAudio.current) {
+            renderedAudio.current.volume = clamped;
+            renderedAudio.current.muted = clamped === 0;
+        }
         localStorage.setItem('chronicle-audio-musicVolume', String(clamped));
         // Re-evaluate the current track immediately with the new gain level.
         const preGain = preGainCodeRef.current;
         if (preGain && strudelEngineRef.current && isStrudelPlaying) {
             const code = clamped < 0.999 ? `${preGain}\n.postgain(${clamped.toFixed(3)})` : preGain;
             lastStrudelCodeRef.current = code;
-            strudelEngineRef.current.evaluate(code).catch(() => {});
+            strudelEngineRef.current.evaluate(code, true, false).catch(() => {});
         }
     };
 
@@ -427,7 +478,6 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         const finalCode = buildFinalCode(source, qualities, sampleMap);
         currentStrudelSourceRef.current = source;
         lastStrudelCodeRef.current = finalCode;
-        lastQualitiesRef.current = qualities;
         lastSampleMapRef.current = sampleMap;
         intendedPlayingRef.current = true;
 
@@ -435,12 +485,14 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         if (!engine) {
             // Engine still loading — queue the code; the init useEffect will play it.
             pendingStrudelCodeRef.current = finalCode;
+            setNeedsStrudel(true);
             return;
         }
 
         const doPlay = () => {
             if (request !== strudelRequestRef.current) return;
-            engine.evaluate(finalCode).catch(e =>
+            strudelStartedRequestRef.current = request;
+            engine.evaluate(lastStrudelCodeRef.current).catch(e =>
                 console.warn('[AudioProvider] Strudel evaluate error:', e)
             );
             // Restore full volume after the transition gap/fade-in.
@@ -472,11 +524,14 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
      */
     const updateStrudelQualities = (newQualities: PlayerQualities) => {
         const source = currentStrudelSourceRef.current;
-        if (!source || !isStrudelPlaying) return;
-        const newCode = buildFinalCode(source, newQualities, {});
+        if (!source.includes('{{') || !intendedPlayingRef.current) return;
+        const newCode = buildFinalCode(source, newQualities, lastSampleMapRef.current);
         if (newCode === lastStrudelCodeRef.current) return;
         lastStrudelCodeRef.current = newCode;
-        strudelEngineRef.current?.evaluate(newCode).catch(() => {});
+        if (pendingStrudelCodeRef.current) pendingStrudelCodeRef.current = newCode;
+        else if (strudelStartedRequestRef.current === strudelRequestRef.current) {
+            strudelEngineRef.current?.evaluate(newCode, true, false).catch(() => {});
+        }
     };
 
     const stopStrudelTrack = (fadeDuration: number = 0) => {
@@ -485,6 +540,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         pendingStrudelCodeRef.current = '';
         currentStrudelSourceRef.current = '';
         lastStrudelCodeRef.current = '';
+        preGainCodeRef.current = '';
         setIsStrudelPlaying(false);
 
         const engine = strudelEngineRef.current;
@@ -603,6 +659,52 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         setIsPlaying(true);
     };
 
+    /** Selects a playback source once per track and keeps the same playback across route handoffs. */
+    const playWorldMusic: AudioContextType['playWorldMusic'] = (world, track, qualities, instruments, fadeDuration) => {
+        if (musicMuted) return;
+        const { id, source } = track;
+        const mediaUrl = track.renderedUrl?.trim();
+        const url = !source.includes('{{') && mediaUrl && /^(https?:\/\/|\/(?!\/))/i.test(mediaUrl)
+            ? mediaUrl : undefined;
+        const current = worldMusic.current;
+        if (current?.world === world && current.id === id && current.source === source && current.url === url) return;
+        worldMusic.current = { world, id, source, url };
+        stopRenderedMusic();
+
+        const playLive = () => {
+            if (source.trimStart().startsWith('[')) {
+                stopStrudelTrack(fadeDuration);
+                void playTrack(source, instruments, qualities);
+            } else {
+                stopLigature();
+                playStrudelTrack(source, qualities, {}, fadeDuration);
+            }
+        };
+        if (!url) {
+            playLive();
+            return;
+        }
+
+        stopLigature();
+        stopStrudelTrack();
+        const audio = new Audio(url);
+        renderedAudio.current = audio;
+        setRenderedState('loading');
+        audio.preload = 'auto';
+        audio.loop = true;
+        audio.volume = musicVolume;
+        audio.muted = audio.volume === 0;
+        audio.addEventListener('pause', () => {
+            if (renderedAudio.current === audio && !audio.ended) setRenderedState('blocked');
+        });
+        audio.addEventListener('error', () => {
+            if (renderedAudio.current !== audio) return;
+            stopRenderedMusic();
+            playLive();
+        }, { once: true });
+        resumeRenderedMusic(audio);
+    };
+
     return (
         <AudioContext.Provider value={{
             playTrack, stop: stopLigature, isPlaying, initializeAudio,
@@ -612,7 +714,9 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
             playPreviewNote, startPreviewNote, stopPreviewNote,
             playStrudelTrack, stopStrudelTrack, isStrudelPlaying, updateStrudelQualities,
             playSample,
-            musicMuted, setMusicMuted, musicNeedsActivation, enableMusic, stopMusic,
+            musicMuted, setMusicMuted, enableMusic, stopMusic, claimWorldMusic, playWorldMusic,
+            musicNeedsActivation: renderedState === 'idle' ? strudelNeedsActivation : renderedState === 'blocked',
+            isMusicPlaying: isPlaying || isStrudelPlaying || renderedState === 'playing',
             musicVolume, setMusicVolume,
             sfxMuted, setSfxMuted,
             sfxVolume, setSfxVolume,

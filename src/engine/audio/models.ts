@@ -192,7 +192,9 @@ export interface NoteDef {
 export interface LigatureTrack extends VersionedEntity {
     id: string;
     name: string;
-    source: string; 
+    source: string;
+    /** Optional rendered loop for scores that do not depend on ScribeScript. */
+    renderedUrl?: string;
     category?: string;
 }
 

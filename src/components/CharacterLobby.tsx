@@ -5,7 +5,7 @@ import SystemMessageBanner from "./SystemMessageBanner";
 import { useState, useEffect } from "react";
 import GameImage from "./GameImage";
 import GameModal from "./GameModal";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 interface CharacterLobbyProps {
     settings: WorldSettings;
@@ -35,6 +35,7 @@ export default function CharacterLobby (props: CharacterLobbyProps) {
     const [isSelectionMode, setIsSelectionMode] = useState(false);
     const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
     
+    const router = useRouter();
     const searchParams = useSearchParams();
     const isPlaytest = searchParams.get('playtest') === 'true';
     const urlSuffix = isPlaytest ? '&playtest=true' : '';
@@ -238,7 +239,7 @@ export default function CharacterLobby (props: CharacterLobbyProps) {
                     if (skipCreation) {
                         handleStartGame();
                     } else {
-                        window.location.href = `/play/${props.storyId}/creation?${urlSuffix.replace('&', '')}`;
+                        router.push(`/play/${props.storyId}/creation${isPlaytest ? '?playtest=true' : ''}`);
                     }
                 }}
                 onClose={() => setStartOverConfirm(false)}
@@ -484,7 +485,7 @@ export default function CharacterLobby (props: CharacterLobbyProps) {
                     })}
                     {(!props.isGuest || !guestChar) && (
                         <button 
-                            onClick={skipCreation ? handleStartGame : () => window.location.href = `/play/${props.storyId}/creation?${urlSuffix.replace('&', '')}`}
+                            onClick={skipCreation ? handleStartGame : () => router.push(`/play/${props.storyId}/creation${isPlaytest ? '?playtest=true' : ''}`)}
                             className="option-button"
                             disabled={isCreating}
                             style={{ 

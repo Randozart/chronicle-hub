@@ -13,7 +13,6 @@ export default function AudioSettingsModal({ isOpen, onClose }: Props) {
         musicVolume, setMusicVolume,
         sfxMuted, setSfxMuted,
         sfxVolume, setSfxVolume,
-        isStrudelPlaying, stopStrudelTrack,
     } = useAudio();
 
     if (!isOpen) return null;
@@ -117,10 +116,7 @@ export default function AudioSettingsModal({ isOpen, onClose }: Props) {
                     <span style={labelStyle}>Enable Music</span>
                     <Toggle
                         on={!musicMuted}
-                        onToggle={() => {
-                            if (!musicMuted && isStrudelPlaying) stopStrudelTrack();
-                            setMusicMuted(!musicMuted);
-                        }}
+                        onToggle={() => setMusicMuted(!musicMuted)}
                     />
                 </div>
 

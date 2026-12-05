@@ -24,8 +24,10 @@ import WalletHeader from './WalletHeader';
 import MarketInterface from './MarketInterface';
 import GameImage from '@/components/GameImage';
 import { InstrumentDefinition, LigatureTrack } from '@/engine/audio/models';
-import { resolveAudioRef, resolveAudioRefList } from '@/engine/audio/strudelPreprocessor';
+import { resolveAudioRef } from '@/engine/audio/strudelPreprocessor';
 import { useAudio } from '@/providers/AudioProvider';
+import { useWorldMusic } from '@/hooks/useWorldMusic';
+import MenuMusicControl from './MenuMusicControl';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
@@ -170,12 +172,12 @@ export default function GameHub(props: GameHubProps) {
     const [alertState, setAlertState] = useState<{ isOpen: boolean, title: string, message: string } | null>(null);
     const [deckStates, setDeckStates] = useState<Record<string, DeckState>>(props.deckStates || {});
 
-    const { stop, playTrack, playStrudelTrack, stopStrudelTrack, stopMusic, enableMusic, musicNeedsActivation, isStrudelPlaying, updateStrudelQualities, playSample, musicMuted, setMusicMuted } = useAudio();
-    const stopMusicOnExit = useRef(stopMusic);
-    useEffect(() => {
-        stopMusicOnExit.current = stopMusic;
-    }, [stopMusic]);
-    useEffect(() => () => stopMusicOnExit.current(), []);
+    const { isMusicPlaying, playSample, musicMuted, setMusicMuted } = useAudio();
+    const music = useWorldMusic({
+        storyId: props.storyId, settings: props.settings, location, regions: props.regions,
+        tracks: props.musicTracks, instruments: props.instruments, qualities: character?.qualities,
+        inMenu: inCharacterMenu,
+    });
     const [activeResolution, setActiveResolution] = useState<ResolutionState | null>(null);
     const [isTransitioning, setIsTransitioning] = useState(false);
     const [isMobile, setIsMobile] = useState(false);
@@ -184,16 +186,9 @@ export default function GameHub(props: GameHubProps) {
     const [isMounted, setIsMounted] = useState(false);
     const [logs, setLogs] = useState<{ message: string, type: 'EVAL' | 'COND' | 'FX', timestamp: number }[]>([]);
     const [showLogger, setShowLogger] = useState(false);
-    const [currentMusicTrackId, setCurrentMusicTrackId] = useState<string | null>(null);
     const [showAudioSettings, setShowAudioSettings] = useState(false);
     const logQueue = useRef<{ message: string, type: 'EVAL' | 'COND' | 'FX' }[]>([]);
-    // Playlist cycling — the resolved list of track IDs for the current location/region/world
-    const playlistRef = useRef<string[]>([]);
-    const playlistIndexRef = useRef<number>(0);
-    const cycleIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-    // Always-current qualities reference for use inside interval callbacks
-    const qualitiesRef = useRef<PlayerQualities>(props.initialCharacter?.qualities ?? {});
-    
+
     const handleLog = useCallback((message: string, type: 'EVAL' | 'COND' | 'FX') => {
         logQueue.current.push({ message, type });
     }, []);
@@ -558,11 +553,6 @@ export default function GameHub(props: GameHubProps) {
         }
     }, [isGuestMode, character, props.storyId]);
 
-    // Keep qualitiesRef current so interval callbacks always use fresh values.
-    useEffect(() => {
-        qualitiesRef.current = character?.qualities ?? {};
-    }, [character?.qualities]);
-    
     useEffect(() => {
         if (!isGuestMode && !props.initialCharacter) {
              const localKey = `chronicle_guest_${props.storyId}`;
@@ -601,93 +591,6 @@ export default function GameHub(props: GameHubProps) {
     }, [character, location, props.locations]);
     
     useEffect(() => {
-        // Clear any existing playlist cycle timer.
-        if (cycleIntervalRef.current) {
-            clearInterval(cycleIntervalRef.current);
-            cycleIntervalRef.current = null;
-        }
-
-        // Resolve best music playlist: location → region → world default.
-        // Each field may be a plain ID, a comma-separated playlist, or a ScribeScript expression.
-        const qualities = qualitiesRef.current;
-        const locRef = location?.musicTrackId;
-        const regionId = location?.regionId;
-        const regionRef = regionId ? props.regions?.[regionId]?.musicTrackId : undefined;
-        const worldRef = props.settings?.defaultMusicTrackId;
-
-        const locList = resolveAudioRefList(locRef, qualities);
-        const regionList = resolveAudioRefList(regionRef, qualities);
-        const worldList = resolveAudioRefList(worldRef, qualities);
-        const menuList = inCharacterMenu ? resolveAudioRefList(props.settings.menuMusicTrackId, qualities) : [];
-        const playlist = [menuList, locList, regionList, worldList]
-            .map(list => list.filter(id => props.musicTracks?.[id]))
-            .find(list => list.length) ?? [];
-
-        const fadeDuration = props.settings?.musicFadeDuration ?? 0;
-
-        if (playlist.length === 0) {
-            stopMusic();
-            setCurrentMusicTrackId(null);
-            playlistRef.current = [];
-            return;
-        }
-
-        playlistRef.current = playlist;
-        playlistIndexRef.current = 0;
-        setCurrentMusicTrackId(playlist[0]);
-        if (musicMuted) return;
-
-        const playTrackAtIndex = (index: number) => {
-            const id = playlistRef.current[index];
-            if (!id || !props.musicTracks?.[id]) return;
-            const t = props.musicTracks[id];
-            setCurrentMusicTrackId(id);
-            const isLigature = t.source?.trimStart().startsWith('[');
-            if (isLigature) {
-                stopStrudelTrack(fadeDuration);
-                playTrack(t.source, props.instruments ? Object.values(props.instruments) : [], qualitiesRef.current);
-            } else {
-                stop();
-                playStrudelTrack(t.source, qualitiesRef.current, {}, fadeDuration);
-            }
-        };
-
-        playTrackAtIndex(0);
-
-        // Cycle through multi-track playlists every 3 minutes.
-        if (playlist.length > 1) {
-            cycleIntervalRef.current = setInterval(() => {
-                const next = (playlistIndexRef.current + 1) % playlistRef.current.length;
-                playlistIndexRef.current = next;
-                playTrackAtIndex(next);
-            }, 3 * 60 * 1000);
-        }
-
-        return () => {
-            if (cycleIntervalRef.current) {
-                clearInterval(cycleIntervalRef.current);
-                cycleIntervalRef.current = null;
-            }
-        };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [location?.id, inCharacterMenu, musicMuted]);
-
-    // Debounced quality-change effect: re-evaluate ScribeScript in the current Strudel track.
-    // Uses a ref to avoid re-creating the timeout on every render.
-    const qualityUpdateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    useEffect(() => {
-        if (!character?.qualities) return;
-        if (qualityUpdateTimerRef.current) clearTimeout(qualityUpdateTimerRef.current);
-        qualityUpdateTimerRef.current = setTimeout(() => {
-            updateStrudelQualities(character.qualities);
-        }, 3000); // 3-second debounce — avoids restarting on every individual quality tick
-        return () => {
-            if (qualityUpdateTimerRef.current) clearTimeout(qualityUpdateTimerRef.current);
-        };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [character?.qualities]);
-    
-    useEffect(() => {
         if (!character) return;
         const allContent = [ ...Object.values(props.storyletDefs), ...Object.values(props.opportunityDefs) ];
         const newStates = getDeckStates(character, worldConfig, allContent);
@@ -714,24 +617,11 @@ export default function GameHub(props: GameHubProps) {
         return <div className="loading-container"><p>Building World...</p></div>;
     }
 
-    const musicActivation = currentMusicTrackId && !musicMuted && musicNeedsActivation && (
-        <button type="button" className="option-button" onClick={enableMusic}
-            style={{ position: 'fixed', insetInlineEnd: '1rem', bottom: '1rem', zIndex: 9001 }}>
-            Enable music
-        </button>
-    );
-
     if (!character) {
         return (
             <div data-theme={props.settings.visualTheme || 'default'} className="theme-wrapper" style={{ height: '100vh' }}>
                 <CharacterLobby {...props} />
-                {musicActivation || (currentMusicTrackId && (
-                    <button type="button" className="option-button"
-                        onClick={() => setMusicMuted(!musicMuted)}
-                        style={{ position: 'fixed', insetInlineEnd: '1rem', bottom: '1rem', zIndex: 9001 }}>
-                        {musicMuted ? 'Unmute music' : 'Mute music'}
-                    </button>
-                ))}
+                {music.track && <MenuMusicControl />}
             </div>
         );
     }
@@ -1236,10 +1126,8 @@ export default function GameHub(props: GameHubProps) {
 
                 {/* Music widget — shown whenever a music track is resolved for the current location/region/world */}
                 {isMounted && (() => {
-                    const track = currentMusicTrackId ? props.musicTracks?.[currentMusicTrackId] : undefined;
+                    const track = music.track;
                     if (!track) return null;
-                    const isStrudel = !track.source?.trimStart().startsWith('[');
-                    if (!isStrudel) return null;
                     return createPortal(
                         <div className="player-music-widget" style={{
                             position: 'fixed',
@@ -1257,13 +1145,13 @@ export default function GameHub(props: GameHubProps) {
                             color: musicMuted ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.7)',
                             userSelect: 'none',
                         }}>
-                            <span style={{ display: 'flex', alignItems: 'center' }}>{musicMuted ? <MuteIcon width={14} height={14} /> : isStrudelPlaying ? '♪' : '♩'}</span>
+                            <span style={{ display: 'flex', alignItems: 'center' }}>{musicMuted ? <MuteIcon width={14} height={14} /> : isMusicPlaying ? '♪' : '♩'}</span>
                             <span style={{ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {track.name || currentMusicTrackId}
+                                {track.name || track.id}
                             </span>
-                            {!musicMuted && (isStrudelPlaying ? (
+                            {!musicMuted && (isMusicPlaying ? (
                                 <button
-                                    onClick={() => stopStrudelTrack()}
+                                    onClick={music.stop}
                                     title="Stop music"
                                     style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.5)', cursor: 'pointer', padding: '0 0.2rem', fontSize: '0.85rem', lineHeight: 1 }}
                                 >
@@ -1271,7 +1159,7 @@ export default function GameHub(props: GameHubProps) {
                                 </button>
                             ) : (
                                 <button
-                                    onClick={() => playStrudelTrack(track.source, character?.qualities ?? {})}
+                                    onClick={music.play}
                                     title="Play music"
                                     style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.5)', cursor: 'pointer', padding: '0 0.2rem', fontSize: '0.85rem', lineHeight: 1 }}
                                 >
@@ -1290,7 +1178,7 @@ export default function GameHub(props: GameHubProps) {
                     );
                 })()}
 
-                {musicActivation}
+                {music.track && <MenuMusicControl showMute={false} />}
 
                 {showMap && (
                     <MapModal

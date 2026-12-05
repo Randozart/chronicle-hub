@@ -1,5 +1,6 @@
 import { getContent } from '@/engine/contentCache';
 import CreationForm from '@/components/CreationForm';
+import CreationMusic from '@/components/CreationMusic';
 
 interface Props {
     params: Promise<{ storyId: string }>;
@@ -48,6 +49,14 @@ export default async function CreationPage({ params, searchParams }: Props) {
                 padding: '2rem' }}
             >
 
+            <CreationMusic
+                storyId={storyId}
+                settings={gameData.settings}
+                location={gameData.locations[gameData.settings.startLocation ?? '']}
+                regions={gameData.regions}
+                tracks={gameData.music}
+                instruments={gameData.instruments}
+            />
             <div className="container">
                 <h1 style={{ 
                     fontSize: '2rem', 
