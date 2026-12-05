@@ -119,6 +119,7 @@ interface ContentCommon extends VersionedEntity {
 }
 
 export interface Storylet extends ContentCommon, LogicGates {
+    lock_message?: string;
     location?: string;
 }
 

@@ -217,6 +217,16 @@ export default function StoryletMainForm({ initialData, onSave, onDelete, onDupl
                             />
                         </div>
                     </div>
+                    {form.unlock_if && (
+                        <SmartArea
+                            label="Lock Message"
+                            subLabel="Shown on the Actions card while it is locked. Leave blank for an explanation based on the requirement."
+                            value={form.lock_message || ''}
+                            onChange={value => handleChange('lock_message', value)}
+                            storyId={storyId}
+                            qualityDefs={qualityDefs}
+                        />
+                    )}
                 </div>
 
                 <div style={{ marginTop: '1rem' }}>

@@ -60,14 +60,16 @@ export default function LocationStorylets({
                     const isMaintenance = storylet.status === 'maintenance';
                     
                     let isLocked = storylet.unlock_if ? !engine.evaluateCondition(storylet.unlock_if) : false;
-                    let lockReason = isLocked && storylet.unlock_if ? getLockReason(storylet.unlock_if) : null;
+                    let lockReason = isLocked && storylet.unlock_if
+                        ? (storylet.lock_message && evaluator(storylet.lock_message).trim()) || getLockReason(storylet.unlock_if)
+                        : null;
 
                     if (isMaintenance) {
                         isLocked = true;
                         lockReason = "OPTION UNDER MAINTENANCE";
                     }
 
-                    const buttonStyle = isLocked ? { opacity: 0.7, cursor: 'not-allowed' } : {};
+                    const buttonStyle = isLocked ? { cursor: 'not-allowed' } : {};
                     const clickHandler = isLocked ? undefined : () => onStoryletClick(storylet.id);
 
                     if (layoutStyle === 'polaroid') {
@@ -129,7 +131,7 @@ export default function LocationStorylets({
                                             <div className="option-short-desc"><FormattedText text={evaluatedShort} /></div>
                                         )}
                                         {lockReason && (
-                                            <div className="option-locked-reason" style={{ fontSize: '0.8rem', color: 'var(--danger-color)', marginTop: '0.5rem', fontWeight: 'bold' }}>
+                                            <div className="option-locked-reason">
                                                 {lockReason}
                                             </div>
                                         )}
@@ -166,7 +168,7 @@ export default function LocationStorylets({
                                         <h3><FormattedText text={evaluatedName} inline /></h3>
                                         {evaluatedShort && layoutStyle !== 'compact' && <div className="option-short-desc"><FormattedText text={evaluatedShort} /></div>}
                                         {lockReason && (
-                                            <div className="option-locked-reason" style={{ fontSize: '0.8rem', color: 'var(--danger-color)', marginTop: '0.25rem' }}>
+                                            <div className="option-locked-reason">
                                                 {lockReason}
                                             </div>
                                         )}
@@ -199,7 +201,7 @@ export default function LocationStorylets({
                                      <h3><FormattedText text={evaluatedName} inline /></h3>
                                      {evaluatedShort && <div className="card-summary"><FormattedText text={evaluatedShort} /></div>}
                                      {lockReason && (
-                                         <div className="option-locked-reason" style={{ fontSize: '0.75rem', color: 'var(--danger-color)', marginTop: '5px', background: 'rgba(0,0,0,0.5)', padding: '2px 4px', borderRadius: '3px' }}>
+                                         <div className="option-locked-reason">
                                              {lockReason}
                                          </div>
                                      )}
