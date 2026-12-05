@@ -462,6 +462,44 @@ html[data-theme='revolutionary']::before {
     background: linear-gradient(135deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0) 50%, rgba(0,0,0,0.1) 100%);
     pointer-events: none; border: 1px solid rgba(255,255,255,0.4);
 }
+@media (min-width: 1025px) {
+    [data-theme='detective-noir'] .layout-grid-tabletop {
+        grid-template-columns: 280px clamp(200px, 21vw, 350px) minmax(0, 1fr);
+    }
+
+    [data-theme='detective-noir'] .layout-grid-tabletop .layout-column.content-column {
+        padding: 1.25rem 1rem 2rem;
+    }
+
+    [data-theme='detective-noir'] .layout-grid-tabletop .content-area {
+        padding: 1rem clamp(1rem, 2vw, 2rem) 2rem;
+    }
+
+    [data-theme='detective-noir'] .layout-grid-tabletop .location-header {
+        padding: 1.5rem;
+        margin-block-end: 1.5rem;
+    }
+
+    [data-theme='detective-noir'] .layout-grid-tabletop .storylet-container {
+        max-width: 1060px;
+        margin-block: 0.5rem 2rem;
+        padding: 1.75rem clamp(1.25rem, 2.5vw, 2.75rem);
+    }
+
+    [data-theme='detective-noir'] .layout-grid-tabletop .storylet-main-content {
+        gap: clamp(1rem, 2vw, 1.75rem);
+    }
+
+    [data-theme='detective-noir'] .layout-grid-tabletop .storylet-image-container {
+        width: clamp(100px, 11vw, 185px);
+    }
+
+    [data-theme='detective-noir'] .layout-grid-tabletop .storylet-text-content {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
 [data-theme='detective-noir'] .option-button {
     background-color: var(--bg-item); border: 1px solid var(--border-light);
     padding: 1.5rem; margin-bottom: 1.5rem; position: relative;
