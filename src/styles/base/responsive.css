@@ -490,6 +490,20 @@
         flex: 1 1 auto;
         padding: 0 !important;
     }
+    .cinematic-layout,
+    .cinematic-layout > .cinematic-body {
+        height: auto !important;
+        overflow: visible !important;
+    }
+
+    .cinematic-layout > .cinematic-body {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .cinematic-body > .content-area {
+        padding-bottom: calc(7rem + env(safe-area-inset-bottom)) !important;
+    }
+
     .tabletop-visual-col {
         height: 180px !important;
         width: 100%;

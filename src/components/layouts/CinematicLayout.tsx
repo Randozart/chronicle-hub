@@ -28,7 +28,7 @@ export default function CinematicLayout({
     const locName = location?.name ?? '';
 
     return (
-        <div style={{
+        <div className="cinematic-layout" style={{
             height: '100vh',
             display: 'flex',
             flexDirection: 'column',
@@ -92,7 +92,7 @@ export default function CinematicLayout({
             </div>
 
             {/* ======== body: sidebar + content fill the rest ======== */}
-            <div style={{
+            <div className="cinematic-body" style={{
                 flex: 1,
                 minHeight: 0,
                 display: 'grid',
