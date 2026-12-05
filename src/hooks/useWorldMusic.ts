@@ -25,14 +25,14 @@ export function useWorldMusic({
     storyId, settings, location, regions, tracks, instruments, qualities = emptyQualities, inMenu,
 }: WorldMusicOptions) {
     const { claimWorldMusic, playWorldMusic, stopMusic, updateStrudelQualities, musicMuted } = useAudio();
-    const [selectedId, setSelectedId] = useState<string>();
+    const [rotation, setRotation] = useState<{ playlist: string; index: number }>();
     const locationRef = location?.musicTrackId;
     const regionRef = location?.regionId ? regions?.[location.regionId]?.musicTrackId : undefined;
     const playlist = [inMenu ? settings.menuMusicTrackId : undefined, locationRef, regionRef, settings.defaultMusicTrackId]
         .map(ref => resolveAudioRefList(ref, qualities).filter(id => tracks?.[id]?.source))
         .find(ids => ids.length > 0) ?? [];
     const playlistKey = playlist.join(',');
-    const trackId = selectedId && playlist.includes(selectedId) ? selectedId : playlist[0];
+    const trackId = playlist[rotation?.playlist === playlistKey ? rotation.index : 0];
     const track = trackId ? tracks?.[trackId] : undefined;
     const source = track?.source;
     const renderedUrl = track?.renderedUrl;
@@ -44,10 +44,14 @@ export function useWorldMusic({
     useEffect(() => claimWorldMusic(), [claimWorldMusic]);
 
     useEffect(() => {
+        setRotation({ playlist: playlistKey, index: 0 });
         if (musicMuted || !playlistKey.includes(',')) return;
         const ids = playlistKey.split(',');
         const timer = setInterval(() => {
-            setSelectedId(previous => ids[(Math.max(0, ids.indexOf(previous ?? '')) + 1) % ids.length]);
+            setRotation(previous => ({
+                playlist: playlistKey,
+                index: ((previous?.playlist === playlistKey ? previous.index : 0) + 1) % ids.length,
+            }));
         }, playlistInterval);
         return () => clearInterval(timer);
     }, [playlistKey, musicMuted]);
