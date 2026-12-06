@@ -464,7 +464,7 @@ html[data-theme='revolutionary']::before {
 }
 @media (min-width: 1025px) {
     [data-theme='detective-noir'] .layout-grid-tabletop {
-        grid-template-columns: 280px clamp(200px, 21vw, 350px) minmax(0, 1fr);
+        grid-template-columns: 280px clamp(320px, 32vw, 720px) minmax(0, 1fr);
     }
 
     [data-theme='detective-noir'] .layout-grid-tabletop .layout-column.content-column {
