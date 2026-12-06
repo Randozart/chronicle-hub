@@ -45,8 +45,14 @@ script evaluated 12 Sodium Wisp conditions, including the four previously broken
 new diagnostics in the added files; the touched evaluator files retain their pre-existing
 `no-explicit-any`/`prefer-const` findings.
 
-Not deployed. The live container still runs the previous engine build until a deployment is
-authorized.
+Deployed. Commit `89ec63073d7f3decf7a713c7dbf7ac13c3fb4ebb` was cherry-picked onto production
+`9e87f20b`, pushed to `chronicle-hub/main`, and rolled out through Coolify deployment
+`1dryfmx9wlkfqpy7kgiuijso`. The new container
+`wksoggcw4wggsooocoo44wwk-20261206T153653` runs image
+`wksoggcw4wggsooocoo44wwk:89ec63073d7f3decf7a713c7dbf7ac13c3fb4ebb`. Live browser checks against
+Sodium Wisp passed 6/6: archive ending present/absent by `renounced`/`cases_closed`, The Fitting
+present/absent by a lost limb, and The Root, Unprinted present/absent by scars/low nerve. Home and
+play routes returned HTTP 200.
 
 ## Change history
 
