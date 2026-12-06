@@ -619,7 +619,7 @@ export default function GameHub(props: GameHubProps) {
 
     if (!character) {
         return (
-            <div data-theme={props.settings.visualTheme || 'default'} className="theme-wrapper" style={{ height: '100vh' }}>
+            <div data-theme={props.settings.visualTheme || 'default'} className="theme-wrapper character-lobby-host">
                 <CharacterLobby {...props} />
                 {music.track && <MenuMusicControl />}
             </div>

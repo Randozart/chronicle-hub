@@ -114,3 +114,59 @@
 
 .no-qualities-text { color: var(--text-muted); }
 
+
+
+/* The character lobby is its own scrolling surface so phone chrome and zoom
+   cannot place the save actions below the visible viewport. */
+.character-lobby-host {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+}
+
+.character-lobby {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+    box-sizing: border-box;
+}
+
+.character-lobby-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    background: rgba(0, 0, 0, 0.4);
+    pointer-events: none;
+}
+
+.character-lobby-panel {
+    position: relative;
+    z-index: 10;
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: 500px;
+    margin: auto;
+    padding: clamp(1rem, 5vw, 2rem);
+    box-sizing: border-box;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+
+@media (max-width: 768px), (max-height: 700px) {
+    .character-lobby-panel {
+        margin-block: 0;
+    }
+}

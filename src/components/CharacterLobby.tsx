@@ -177,21 +177,9 @@ export default function CharacterLobby (props: CharacterLobbyProps) {
     };
 
     return (
-        <div 
-            className="theme-wrapper" 
-            data-theme={theme} 
-            style={{ 
-                height: '100vh', 
-                width: '100vw',
-                overflowY: 'auto', 
-                // background: 'var(--bg-main)',
-                // backgroundSize: 'cover',
-                // backgroundPosition: 'center',
-                display: 'flex', 
-                flexDirection: 'column',
-                position: 'fixed',
-                top: 0, left: 0
-            }}
+        <div
+            className="theme-wrapper character-lobby"
+            data-theme={theme}
         >
             {props.systemMessage && (
                 <SystemMessageBanner 
@@ -245,18 +233,9 @@ export default function CharacterLobby (props: CharacterLobbyProps) {
                 onClose={() => setStartOverConfirm(false)}
             />
 
-            <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 0 }} />
+            <div className="character-lobby-backdrop" />
             
-            <div style={{ 
-                width: '100%', maxWidth: '500px', padding: '2rem', 
-                zIndex: 10, position: 'relative',
-                background: 'var(--bg-panel)', 
-                border: '1px solid var(--border-color)',
-                borderRadius: 'var(--border-radius)',
-                boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
-                margin: 'auto', 
-                flexShrink: 0
-            }}>
+            <div className="character-lobby-panel">
                 <h1 style={{ 
                     textAlign: 'center', marginBottom: '2rem', marginTop: 0,
                     color: 'var(--text-primary)', fontFamily: 'var(--font-main)',
