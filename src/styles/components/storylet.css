@@ -117,3 +117,43 @@
 .quality-bar-fill.menace { background-color: var(--danger-color); }
 .simple-change.menace-text { color: var(--danger-color); font-weight: bold; }
 .special-block-text { text-align: center; font-family: var(--font-main); color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.2em; margin: 1.5rem 0; padding: 0.5rem; }
+/* Active storylets get a readable prose column and a persistent actions rail on wide screens. */
+@media (min-width: 1200px) {
+    .event-view .storylet-container {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+        gap: 2rem;
+        align-items: start;
+        max-width: 1200px;
+        margin: 0 auto;
+    }
+
+    .event-view .storylet-main-content {
+        grid-column: 1;
+        margin-bottom: 0;
+    }
+
+    .event-view .storylet-image-container {
+        width: 150px;
+    }
+
+    .event-view .options-container {
+        grid-column: 2;
+        margin-top: 0;
+        position: sticky;
+        top: 1rem;
+        max-height: calc(100vh - 10rem);
+        overflow-y: auto;
+        padding-right: 0.4rem;
+    }
+
+    .event-view .footer-actions {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 1024px) {
+    .cinematic-layout--event .cinematic-banner {
+        height: 140px !important;
+    }
+}

@@ -1087,7 +1087,8 @@ export default function GameHub(props: GameHubProps) {
             onOpenMarket: handleOpenMarket,
             currentMarketId: activeMarketId,
             isTransitioning: isTransitioning,
-            hasRightColumn: hasRightColumn 
+            hasRightColumn: hasRightColumn,
+            compactBanner: !!activeEvent
         };
         switch (props.settings.layoutStyle) {
             case 'london': return <LondonLayout {...layoutProps} />;

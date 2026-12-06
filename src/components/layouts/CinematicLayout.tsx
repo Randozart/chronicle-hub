@@ -10,6 +10,7 @@ interface CinematicLayoutProps {
     imageLibrary: Record<string, ImageDefinition>;
     isTransitioning?: boolean;
     hasRightColumn?: boolean;
+    compactBanner?: boolean;
 }
 
 const BANNER_HEIGHT = 'min(38vh, 380px)';
@@ -20,15 +21,17 @@ export default function CinematicLayout({
     location,
     imageLibrary,
     isTransitioning,
+    compactBanner,
 }: CinematicLayoutProps) {
     const [mobileSidebarOpen, setMobileSidebarOpen] = React.useState(false);
 
     const img: ImageDefinition | undefined = location?.image ? imageLibrary?.[location.image] : undefined;
     const bannerUrl = img?.url;
     const locName = location?.name ?? '';
+    const bannerHeight = compactBanner ? 'min(24vh, 240px)' : BANNER_HEIGHT;
 
     return (
-        <div className="cinematic-layout" style={{
+        <div className={`cinematic-layout${compactBanner ? ' cinematic-layout--event' : ''}`} style={{
             height: '100vh',
             display: 'flex',
             flexDirection: 'column',
@@ -42,10 +45,10 @@ export default function CinematicLayout({
             )}
 
             {/* ======== the banner ======== */}
-            <div style={{
+            <div className="cinematic-banner" style={{
                 position: 'relative',
                 width: '100%',
-                height: BANNER_HEIGHT,
+                height: bannerHeight,
                 flexShrink: 0,
                 overflow: 'hidden',
                 backgroundColor: 'var(--bg-panel)',
