@@ -37,7 +37,16 @@ an event is active the cinematic banner shrinks to `min(24vh, 240px)` and to 140
 
 TypeScript check passes. Turbopack build in the deployment worktree failed on `next/font/google`
 because Next inferred the home directory as workspace root; `next build --webpack` completed
-successfully. Live measurement is pending deployment.
+successfully. Commit `e39238f8` was pushed to `chronicle-hub/main` and deployed through Coolify
+deployment `wf16nouecttzqtfztrgm1wmu`; container
+`wksoggcw4wggsooocoo44wwk-20261206T195352` now runs image
+`wksoggcw4wggsooocoo44wwk:e39238f867981c3e7e06e2586ffda38082a43fe8`.
+
+Live measurement at 1915x989 now places the options rail at y=432 with all four confrontation
+options at least partly on screen (previously the list began at y=1177 below a 613px viewport).
+At 1280x720 the rail is internally scrollable and the first three options are visible. At
+390x844 the storylet stacks normally and the page scroll height is 2601px, so the options remain
+reachable by page scroll.
 
 ## Change history
 
