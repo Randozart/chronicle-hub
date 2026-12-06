@@ -2,6 +2,7 @@
 import { PlayerQualities, QualityDefinition, QualityState } from '../models';
 import { ScribeEvaluator, TraceLogger } from './types';
 import { resolveComplexExpression } from './variables';
+import { splitTopLevelBoolean, unwrapOuterParentheses } from './boolean';
 
 export function evaluateCondition(
     expression: string | undefined, 
@@ -18,14 +19,17 @@ export function evaluateCondition(
     if (!expression) return true;
     const trimExpr = expression.trim();
     try {
-        if (trimExpr.startsWith('(') && trimExpr.endsWith(')')) {
-            return evaluateCondition(trimExpr.slice(1, -1), qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator);
+        const orParts = splitTopLevelBoolean(trimExpr, '||');
+        if (orParts) {
+            return orParts.some(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator));
         }
-        if (trimExpr.includes('||')) {
-            return trimExpr.split('||').some(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator));
+        const andParts = splitTopLevelBoolean(trimExpr, '&&');
+        if (andParts) {
+            return andParts.every(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator));
         }
-        if (trimExpr.includes('&&')) {
-            return trimExpr.split('&&').every(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator));
+        const unwrapped = unwrapOuterParentheses(trimExpr);
+        if (unwrapped !== null) {
+            return evaluateCondition(unwrapped, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator);
         }
         if (trimExpr.startsWith('!')) {
             return !evaluateCondition(trimExpr.slice(1), qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator);

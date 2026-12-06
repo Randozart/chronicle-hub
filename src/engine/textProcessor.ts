@@ -3,6 +3,7 @@
 import { safeEval } from '@/utils/safeEval';
 import { PlayerQualities, QualityDefinition, QualityState, QualityType, TargetEvalContext } from './models';
 import { ScribeEvaluator } from './scribescript/types';
+import { splitTopLevelBoolean, unwrapOuterParentheses } from './scribescript/boolean';
 
 export type TraceLogger = (message: string, depth: number, type?: 'INFO' | 'SUCCESS' | 'WARN' | 'ERROR') => void;
 
@@ -727,18 +728,15 @@ export function evaluateCondition(
     if (!expression) return true;
     const trimExpr = expression.trim();
     try {
-        if (trimExpr.startsWith('(') && trimExpr.endsWith(')')) {
-            // Only strip parens if they wrap the WHOLE string, not just (a) && (b)
-            // We use our new helper to check if there is a top-level split first.
-            const opMatch = findBinaryOperator(trimExpr);
-            // If no operator found at depth 0, it means the parens are wrapping the whole thing
-            if (!opMatch && !trimExpr.includes('||') && !trimExpr.includes('&&')) {
-                return evaluateCondition(trimExpr.slice(1, -1), qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx);
-            }
-        }
-        
-        if (trimExpr.includes('||')) return trimExpr.split('||').some(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx));
-        if (trimExpr.includes('&&')) return trimExpr.split('&&').every(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx));
+        const orParts = splitTopLevelBoolean(trimExpr, '||');
+        if (orParts) return orParts.some(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx));
+
+        const andParts = splitTopLevelBoolean(trimExpr, '&&');
+        if (andParts) return andParts.every(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx));
+
+        const unwrapped = unwrapOuterParentheses(trimExpr);
+        if (unwrapped !== null) return evaluateCondition(unwrapped, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx);
+
         if (trimExpr.startsWith('!')) return !evaluateCondition(trimExpr.slice(1), qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx);
 
         const opData = findBinaryOperator(trimExpr);
