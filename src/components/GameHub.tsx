@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { CharacterDocument, CharacterEnding, LocationDefinition, Opportunity, PlayerQualities, QualityDefinition, Storylet, WorldSettings, ImageDefinition, CategoryDefinition, MapRegion, DeckDefinition, MarketDefinition, SystemMessage, WorldConfig } from '@/engine/models';
+import { CharacterDocument, CharacterEnding, EndingAwards, LocationDefinition, Opportunity, PlayerQualities, QualityDefinition, Storylet, WorldSettings, ImageDefinition, CategoryDefinition, MapRegion, DeckDefinition, MarketDefinition, SystemMessage, WorldConfig } from '@/engine/models';
 import NexusLayout from './layouts/NexusLayout';
 import LondonLayout from './layouts/LondonLayout';
 import ElysiumLayout from './layouts/ElysiumLayout';
@@ -66,6 +66,7 @@ interface GameHubProps {
     deckDefs: Record<string, DeckDefinition>;
     markets: Record<string, MarketDefinition>;
     worldState: PlayerQualities;
+    accountState?: EndingAwards;
     systemMessage?: SystemMessage | null;
     activeEvent?: Storylet | Opportunity | null;
     instruments?: Record<string, InstrumentDefinition>;
@@ -172,11 +173,16 @@ export default function GameHub(props: GameHubProps) {
     const [alertState, setAlertState] = useState<{ isOpen: boolean, title: string, message: string } | null>(null);
     const [deckStates, setDeckStates] = useState<Record<string, DeckState>>(props.deckStates || {});
 
+    const [activeAccountState, setActiveAccountState] = useState<EndingAwards>();
+    const accountState = activeAccountState ?? props.accountState;
+    const scoreScribe = useMemo(() => ({
+        definitions: props.qualityDefs, scopes: { world: props.worldState, account: accountState },
+    }), [props.qualityDefs, props.worldState, accountState]);
     const { isMusicPlaying, playSample, musicMuted, setMusicMuted } = useAudio();
     const music = useWorldMusic({
         storyId: props.storyId, settings: props.settings, location, regions: props.regions,
         tracks: props.musicTracks, instruments: props.instruments, qualities: character?.qualities,
-        inMenu: inCharacterMenu,
+        inMenu: inCharacterMenu, scribe: scoreScribe,
     });
     const [activeResolution, setActiveResolution] = useState<ResolutionState | null>(null);
     const [isTransitioning, setIsTransitioning] = useState(false);
@@ -297,7 +303,7 @@ export default function GameHub(props: GameHubProps) {
                 const newCards = (data.hand || []) as Opportunity[];
                 // Play draw sound if the deck has one configured (ScribeScript/playlist resolved)
                 const deckDef = props.deckDefs?.[deckId];
-                const drawSoundUrl = resolveAudioRef(deckDef?.drawSoundId, character?.qualities ?? {});
+                const drawSoundUrl = resolveAudioRef(deckDef?.drawSoundId, character?.qualities ?? {}, scoreScribe);
                 if (drawSoundUrl) playSample(drawSoundUrl);
                 setHand(prev => {
                     const currentHand = prev || [];
@@ -322,7 +328,7 @@ export default function GameHub(props: GameHubProps) {
                 setAlertState({ isOpen: true, title: "Cannot Draw", message: data.message || "Failed to draw." });
             }
         } catch (e) { console.error(e); } finally { setIsLoading(false); }
-    }, [isLoading, character, props.storyId]);
+    }, [isLoading, character, props.storyId, scoreScribe]);
 
     const handleDeckRegen = useCallback(async () => {
         if (!character) return;
@@ -361,7 +367,7 @@ export default function GameHub(props: GameHubProps) {
                 setShowMap(false);
                 // Play travel sting for the destination location (ScribeScript/playlist resolved)
                 const destLocation = props.locations?.[targetId];
-                const travelSoundUrl = resolveAudioRef(destLocation?.travelSoundId, character?.qualities ?? {});
+                const travelSoundUrl = resolveAudioRef(destLocation?.travelSoundId, character?.qualities ?? {}, scoreScribe);
                 if (travelSoundUrl) playSample(travelSoundUrl);
                 if (data.newLocation) {
                     setLocation(data.newLocation);
@@ -387,7 +393,7 @@ export default function GameHub(props: GameHubProps) {
                 setIsTransitioning(false); 
             }
         } catch(e) { console.error("Travel failed:", e); setAlertState({ isOpen: true, title: "Travel Error", message: "A network error occurred." }); setIsTransitioning(false); } 
-    }, [character, props.storyId, activeEvent, router, isGuestMode, props.storyletDefs, showEvent]);
+    }, [character, props.storyId, activeEvent, router, isGuestMode, props.storyletDefs, showEvent, scoreScribe]);
 
     const handleExit = useCallback(() => {
         window.location.href = `/play/${props.storyId}?menu=true`;
@@ -404,7 +410,9 @@ export default function GameHub(props: GameHubProps) {
     }), [props.qualityDefs, character?.dynamicQualities]);
 
     const worldConfig: WorldConfig = useMemo(() => ({
-        settings: props.settings, 
+        settings: props.settings,
+        accountState,
+        worldState: props.worldState,
         qualities: mergedQualityDefs, 
         decks: props.deckDefs,
         locations: props.locations, 
@@ -415,7 +423,7 @@ export default function GameHub(props: GameHubProps) {
         markets: props.markets,
         instruments: props.instruments || {},
         music: props.musicTracks || {},
-    }), [props.settings, mergedQualityDefs, props.deckDefs, props.locations, props.regions, props.imageLibrary, props.categories, props.markets, props.instruments, props.musicTracks]);
+    }), [props.settings, accountState, props.worldState, mergedQualityDefs, props.deckDefs, props.locations, props.regions, props.imageLibrary, props.categories, props.markets, props.instruments, props.musicTracks]);
 
     const renderEngine = useMemo(() => 
         new GameEngine(
@@ -965,6 +973,7 @@ export default function GameHub(props: GameHubProps) {
                         onResolve={setActiveResolution}
                         onFinish={handleEventFinish}
                         onQualitiesUpdate={handleQualitiesUpdate}
+                        onAccountStateUpdate={setActiveAccountState}
                         onCardPlayed={handleCardPlayed}
                         qualityDefs={mergedQualityDefs}
                         storyletDefs={props.storyletDefs}

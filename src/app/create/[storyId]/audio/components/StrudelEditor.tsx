@@ -4,7 +4,8 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { LigatureTrack } from '@/engine/audio/models';
 import { PlayerQualities, QualityType } from '@/engine/models';
-import { extractStrudelVariables, preprocessStrudelSource } from '@/engine/audio/strudelPreprocessor';
+import { extractStrudelVariables, preprocessStrudelSource, type ScoreScribeContext } from '@/engine/audio/strudelPreprocessor';
+import { SCOPED_REFERENCE } from '@/engine/scribescript/scopes';
 import { highlightStrudel } from '@/utils/strudelHighlighter';
 import { getStrudelEngine, StrudelEngine, TriggerLocation } from '@/engine/audio/strudelEngine';
 import { useDebounce } from '@/hooks/useDebounce';
@@ -313,7 +314,7 @@ function ScribeScriptTab({ storyId, variables, setOverrides, defaultsStatus }: S
     const handleLoadPreset = (preset: QualityPreset) => {
         const saved = new Map(preset.rows.map(row => [row.key, row.value]));
         const rows = variables.flatMap(({ reference }) => {
-            const value = saved.get(reference) ?? saved.get(reference.replace(/^\$+/, ''));
+            const value = saved.get(reference) ?? saved.get(reference.replace(/^[$#]+/, ''));
             return value === undefined ? [] : [[reference, value] as const];
         });
         setOverrides(Object.fromEntries(rows));
@@ -564,7 +565,7 @@ function ScribeScriptTab({ storyId, variables, setOverrides, defaultsStatus }: S
                     <label key={reference} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.3rem' }}>
                         <code>{reference}</code>
                         <input aria-label={reference} value={value}
-                            inputMode={reference.startsWith('$$') ? 'text' : 'decimal'}
+                            inputMode={isTextReference(reference) ? 'text' : 'decimal'}
                             onChange={event => {
                                 const nextValue = event.target.value;
                                 setOverrides(previous => ({ ...previous, [reference]: nextValue }));
@@ -577,31 +578,52 @@ function ScribeScriptTab({ storyId, variables, setOverrides, defaultsStatus }: S
     );
 }
 
+function isTextReference(reference: string, quality?: PlayerQualities[string]): boolean {
+    const scoped = SCOPED_REFERENCE.exec(reference);
+    if (scoped) return scoped[1] === 'target' && scoped[2] === 'name';
+    return reference.startsWith('$$') || quality?.type === QualityType.String;
+}
+
 /** Reads one typed quality reference without coercing text that looks like a number. */
 function readQualityReference(qualities: PlayerQualities, reference: string): string | undefined {
-    const text = reference.startsWith('$$');
-    const quality = qualities[reference.slice(text ? 2 : 1)];
+    if (SCOPED_REFERENCE.test(reference) || reference.startsWith('#')) return undefined;
+    const id = reference.replace(/^[$#]+/, '').split('.')[0];
+    const quality = qualities[id];
     if (!quality) return undefined;
-    if (text) return 'stringValue' in quality ? quality.stringValue : undefined;
+    if (isTextReference(reference, quality)) return 'stringValue' in quality ? quality.stringValue : undefined;
     return 'level' in quality ? String(quality.level) : undefined;
 }
 
-/** Applies the editor's typed values through the same quality context used by live playback. */
-function buildScoreQualities(variables: ScoreVariable[]): PlayerQualities {
+/** Build only mock state for editor playback. Scoped preview values stay out of the character bag. */
+function buildScoreContext(variables: ScoreVariable[], defaults: PlayerQualities) {
     const qualities: PlayerQualities = Object.create(null);
+    const world: PlayerQualities = Object.create(null);
+    const target = { name: '', qualities: Object.create(null) as PlayerQualities };
+    const account: Record<string, number> = Object.create(null);
+
     for (const { reference, value } of variables) {
-        const text = reference.startsWith('$$');
-        const qualityId = reference.slice(text ? 2 : 1);
-        const previous = qualities[qualityId];
-        qualities[qualityId] = {
-            ...previous,
-            qualityId,
-            ...(text
+        const scoped = SCOPED_REFERENCE.exec(reference);
+        const id = scoped?.[2] ?? reference.replace(/^[$#]+/, '').split('.')[0];
+        if (scoped?.[1] === 'account') {
+            account[id] = Number(value);
+            continue;
+        }
+        if (scoped?.[1] === 'target' && id === 'name') {
+            target.name = value;
+            continue;
+        }
+        const values = (scoped?.[1] === 'world' || reference.startsWith('#')) ? world : scoped?.[1] === 'target' ? target.qualities : qualities;
+        const isText = isTextReference(reference, defaults[id]);
+        values[id] = {
+            ...values[id],
+            qualityId: id,
+            ...(isText
                 ? { type: QualityType.String, stringValue: value }
                 : { type: QualityType.Counter, level: Number(value) }),
         } as PlayerQualities[string];
     }
-    return qualities;
+    const scribe: ScoreScribeContext = { scopes: { world, target, account } };
+    return { qualities, scribe };
 }
 
 // ---------------------------------------------------------------------------
@@ -648,12 +670,12 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
     const [renderMessage, setRenderMessage] = useState('');
     const variables = useMemo(() => extractStrudelVariables(rawSource).map((reference): ScoreVariable => {
         const inferred = readQualityReference(creationDefaults, reference);
-        const fallback = reference.startsWith('$$') ? '' : '0';
+        const fallback = isTextReference(reference, creationDefaults[reference.slice(1)]) ? '' : '0';
         if (Object.hasOwn(overrides, reference)) return { reference, value: overrides[reference], origin: 'Override' };
         return { reference, value: inferred ?? fallback, origin: inferred === undefined ? 'Fallback' : 'Character creation' };
     }), [rawSource, overrides, creationDefaults]);
     const invalidVariable = variables.find(({ reference, value }) =>
-        !reference.startsWith('$$') && (!value.trim() || !Number.isFinite(Number(value)))
+        !isTextReference(reference, creationDefaults[reference.slice(1)]) && (!value.trim() || !Number.isFinite(Number(value)))
     );
 
     useEffect(() => {
@@ -763,8 +785,8 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
     };
 
     // ── Build final code for the REPL ─────────────────────────────────────────
-    const buildFinalCode = useCallback((source: string, qualities: PlayerQualities): string => {
-        const processed = preprocessStrudelSource(source, qualities);
+    const buildFinalCode = useCallback((source: string, { qualities, scribe }: ReturnType<typeof buildScoreContext>): string => {
+        const processed = preprocessStrudelSource(source, qualities, scribe);
         const referenced = new Set([...extractSampleNames(source), ...extractSampleNames(processed)]);
         const cloudSamples = Object.fromEntries(
             samples.filter(sample => referenced.has(sample.id)).map(sample => [sample.id, sample.url])
@@ -795,14 +817,14 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
     // ── Evaluate & Play — always uses mock qualities from ScribeScript tester ──
     const handleSendToStrudel = useCallback(() => {
         if (invalidVariable) return;
-        const code = buildFinalCode(rawSource, buildScoreQualities(variables));
+        const code = buildFinalCode(rawSource, buildScoreContext(variables, creationDefaults));
         setLastSentCode(code);
         strudelEngineRef.current?.evaluate(code).catch(e =>
             console.warn('[StrudelEditor] evaluate error:', e)
         );
         strudelEngineRef.current?.setLocationCallback(handleLocationTrigger);
         setIsPlaying(true);
-    }, [rawSource, variables, invalidVariable, buildFinalCode, handleLocationTrigger]);
+    }, [rawSource, variables, creationDefaults, invalidVariable, buildFinalCode, handleLocationTrigger]);
 
     // ── Stop ───────────────────────────────────────────────────────────────────
     const handleStop = useCallback(() => {
@@ -818,7 +840,7 @@ export default function StrudelEditor({ data, onChange, storyId }: Props) {
             setRenderMessage(`Enter a whole number from ${minRenderCycles} to ${maxRenderCycles}.`);
             return;
         }
-        const code = buildFinalCode(rawSource, buildScoreQualities(variables));
+        const code = buildFinalCode(rawSource, buildScoreContext(variables, creationDefaults));
         if (/\{\{[\s\S]*?\}\}/.test(code)) {
             setRenderMessage('Check the unresolved ScribeScript templates before rendering.');
             return;

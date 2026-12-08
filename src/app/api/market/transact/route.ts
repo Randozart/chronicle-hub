@@ -1,3 +1,4 @@
+import { withAccountState } from '@/engine/endingHistory';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest) {
 
     if (!quantity || quantity < 1) return NextResponse.json({ error: 'Invalid quantity' }, { status: 400 });
 
-    const gameData = await getContent(storyId);
+    const gameData = await withAccountState(await getContent(storyId), storyId, userId);
     const worldState = await getWorldState(storyId);
     
     let character = null;

@@ -404,6 +404,21 @@ export default function ScribeScriptSyntaxPage() {
         <strong style={{color: '#f1c40f'}}>Note on Macros:</strong> The <code>%</code> symbol is used for Macros (Engine Commands), not variables. It is handled separately from scope lookups.
     </div>
 
+    <h3 className="docs-h3">Engine scopes</h3>
+    <p className="docs-p">
+        Use <code>$$scope.member</code> for engine scopes. A regular <code>$quality</code> still belongs to the current character.
+        Existing <code>$target.member</code>, <code>#quality</code>, and <code>$world.quality</code> effects remain supported.
+    </p>
+    <ul className="docs-list">
+        <li><code>$$world.is_night</code> reads shared world state. Use <code>$$world.is_night = 1</code> in an effect to change a defined world quality.</li>
+        <li><code>$$target.resolve</code> reads the other character in a social action. Target changes use the social action’s existing fields.</li>
+        <li><code>$$account.gloom</code> reads your total across characters in this world. Declare the counter in Game System settings. A signed-in finishing choice can award it with <code>$$account.gloom += 4</code>.</li>
+    </ul>
+    <p className="docs-p">
+        Strudel templates accept <code>{'{{$$account.gloom}}'}</code> and ordinary typed ScribeScript quality references.
+        Existing JavaScript formulae and bare string aliases such as <code>{'{{$$quarter}}'}</code> remain supported.
+    </p>
+
     <h3 className="docs-h3">Sigil Examples</h3>
     
     <div className="docs-card" style={{marginTop: '1.5rem'}}>

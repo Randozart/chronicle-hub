@@ -1,3 +1,5 @@
+import { getWorldState } from '@/engine/worldService';
+import { withAccountState } from '@/engine/endingHistory';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
@@ -43,7 +45,7 @@ export async function POST(request: NextRequest) {
     const { storyId, characterId, deckId, guestState, requestId } = await request.json(); 
 
     try {
-        const gameData = await getContent(storyId);
+        const gameData = await withAccountState({ ...await getContent(storyId), worldState: await getWorldState(storyId) }, storyId, userId);
         let character = null;
         
         if (userId === 'guest' && guestState) {

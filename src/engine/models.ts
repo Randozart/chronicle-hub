@@ -233,6 +233,8 @@ export interface ImageComposition extends VersionedEntity {
 
 
 export interface WorldSettings {
+    /** Opt-in account reward counters, keyed by their ScribeScript IDs. */
+    accountQualities?: Record<string, string>;
     title?: string;
     publicationStatus?: 'private' | 'in_progress' | 'published';
     deletionScheduledAt?: string;
@@ -421,6 +423,9 @@ export interface MarketDefinition extends VersionedEntity {
 }
 
 export interface WorldConfig {
+    /** Runtime snapshot for this player. World exports contain only the declarations. */
+    accountState?: EndingAwards;
+    worldState?: PlayerQualities;
     qualities: Record<string, QualityDefinition>;
     locations: Record<string, LocationDefinition>;
     decks: Record<string, DeckDefinition>;
@@ -544,7 +549,11 @@ export interface CharacterEnding {
     optionId: string;
     optionName?: string;
     at: Date;
+    /** Winterstrike rewards earned by this ending, independent of the final balance. */
+    awards?: EndingAwards;
 }
+
+export type EndingAwards = Record<string, number>;
 
 /** A saved playthrough — the keepsake record of a finished character. */
 export interface ChronicleDocument {
@@ -555,6 +564,7 @@ export interface ChronicleDocument {
     characterName: string;
     endingId?: string;
     endingName?: string;
+    endingAwards?: EndingAwards;
     epitaph?: string;
     /** Curated playthrough stats, read from the final qualities. */
     stats: Record<string, number>;

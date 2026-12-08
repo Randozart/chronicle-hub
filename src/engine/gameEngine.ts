@@ -3,12 +3,13 @@
 import {
     PlayerQualities, QualityState, QualityType, ResolveOption, Storylet,
     QualityChangeInfo, WorldConfig, Opportunity, QualityDefinition,
-    WorldSettings, TargetEvalContext
+    WorldSettings, TargetEvalContext, EndingAwards
 } from '@/engine/models';
 import {
     evaluateText as evaluateScribeText,
     evaluateCondition as evaluateScribeCondition
 } from './textProcessor';
+import type { ScribeScopes } from './scribescript/scopes';
 import { EngineContext } from './mechanics/types';
 import { parseAndApplyEffects } from './mechanics/effectParser';
 import { changeQuality, createNewQuality, batchChangeQuality, updatePyramidalLevel } from './mechanics/qualityOperations';
@@ -35,6 +36,38 @@ export class GameEngine implements EngineContext {
 
     /** $target.* scope for social actions; set by the resolve pipeline. */
     private targetCtx: TargetEvalContext | null = null;
+    private endingAwards?: EndingAwards;
+
+    public get scopes(): ScribeScopes {
+        const account = Object.fromEntries(Object.keys(this.worldContent.settings.accountQualities ?? {})
+            .map(id => [id, (this.worldContent.accountState?.[id] ?? 0) + (this.endingAwards?.[id] ?? 0)]));
+        return { target: this.targetCtx, world: this.worldQualities, account };
+    }
+
+    /** Only the signed-in terminal choice handler opens this write window. */
+    public beginEndingAwards(): void {
+        this.endingAwards = Object.create(null) as EndingAwards;
+    }
+
+    public takeEndingAwards(): EndingAwards | undefined {
+        const awards = this.endingAwards;
+        this.endingAwards = undefined;
+        return awards;
+    }
+
+    public awardAccountQuality(id: string, operation: string, value: string | number): void {
+        if (!this.endingAwards || !Object.hasOwn(this.worldContent.settings.accountQualities ?? {}, id) ||
+            operation !== '+=' || typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+            this.errors.push(`Invalid account award for '${id}'. Finishing choices can add whole amounts to declared account qualities.`);
+            return;
+        }
+        const amount = (this.endingAwards[id] ?? 0) + value;
+        if (!Number.isSafeInteger(amount)) {
+            this.errors.push(`Account award for '${id}' exceeds the safe integer range.`);
+            return;
+        }
+        this.endingAwards[id] = amount;
+    }
 
     
     /**
@@ -45,13 +78,13 @@ export class GameEngine implements EngineContext {
         initialQualities: PlayerQualities,
         worldContent: WorldConfig,
         currentEquipment: Record<string, string | null> = {},
-        worldQualities: PlayerQualities = {},
+        worldQualities: PlayerQualities = worldContent.worldState ?? {},
         logger?: (message: string, type: 'EVAL' | 'COND' | 'FX') => void 
     ) {
         this.qualities = JSON.parse(JSON.stringify(initialQualities));
         this.worldContent = worldContent;
         this.equipment = currentEquipment;
-        this.worldQualities = worldQualities;
+        this.worldQualities = JSON.parse(JSON.stringify(worldQualities));
         this.resolutionRoll = Math.random() * 100;
         this._logger = logger; 
     }
@@ -132,7 +165,7 @@ export class GameEngine implements EngineContext {
             (msg, depth, type) => this.traceLog(msg, depth, type),
             0,
             locals,
-            this.targetCtx
+            this.scopes
         );
     }
 
@@ -188,7 +221,7 @@ export class GameEngine implements EngineContext {
                 this.errors,
                 undefined,
                 0,
-                this.targetCtx
+                this.scopes
             );
         }
         for (const part of parts) {
@@ -203,7 +236,7 @@ export class GameEngine implements EngineContext {
                 this.errors,
                 undefined,
                 0,
-                this.targetCtx
+                this.scopes
             );
             
             if (this._logger) {
@@ -329,7 +362,7 @@ export class GameEngine implements EngineContext {
                             null,
                             this.resolutionRoll,
                             this.tempAliases,
-                            []
+                            [], undefined, 0, undefined, this.scopes
                         );
 
                         const numVal = parseInt(evaluatedValue, 10);

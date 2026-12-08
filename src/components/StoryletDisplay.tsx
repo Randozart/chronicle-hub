@@ -1,5 +1,7 @@
 'use client';
 
+import type { EndingAwards } from '@/engine/models';
+
 import { Storylet, PlayerQualities, ResolveOption, Opportunity, QualityDefinition, QualityChangeInfo, WorldSettings, ImageDefinition, CategoryDefinition, CharacterDocument, CharacterEnding } from '@/engine/models';
 import { useState } from 'react';
 import { evaluateText, evaluateCondition, getChallengeDetails } from '@/engine/textProcessor';
@@ -46,6 +48,7 @@ interface StoryletDisplayProps {
         newEquipment?: Record<string, string | null>,
         newPendingEvents?: any[]
     ) => void;
+    onAccountStateUpdate?: (state: EndingAwards) => void;
     onQualitiesUpdate: (
         newQualities: PlayerQualities,
         newDefinitions?: Record<string, QualityDefinition>,
@@ -84,6 +87,7 @@ export default function StoryletDisplay({
     onResolve,  
     onFinish,
     onQualitiesUpdate,
+    onAccountStateUpdate,
     qualityDefs,
     storyletDefs,
     opportunityDefs,
@@ -203,6 +207,7 @@ export default function StoryletDisplay({
                 }
             }
 
+            if (data.accountState) onAccountStateUpdate?.(data.accountState);
             onQualitiesUpdate(data.newQualities, data.newDefinitions, data.equipment, data.pendingEvents, data.updatedHand, data.ended);
             
             if (onCardPlayed && 'deck' in eventData) {
@@ -257,8 +262,8 @@ export default function StoryletDisplay({
             // Check both storylets and opportunities for the return target
             const target = storyletDefs[explicitReturn] || opportunityDefs[explicitReturn];
             if (target) {
-                const isVisible = evaluateCondition(target.visible_if, qualities, qualityDefs, null, 0);
-                const isUnlocked = evaluateCondition(target.unlock_if, qualities, qualityDefs, null, 0);
+                const isVisible = evaluateCondition(target.visible_if, qualities, qualityDefs, null, 0, {}, undefined, undefined, 0, engine.scopes);
+                const isUnlocked = evaluateCondition(target.unlock_if, qualities, qualityDefs, null, 0, {}, undefined, undefined, 0, engine.scopes);
                 if (!isVisible || !isUnlocked) return undefined;
                 return explicitReturn;
             }
@@ -274,7 +279,7 @@ export default function StoryletDisplay({
         const canDebug = isPlaytesting && ((resolution.errors && resolution.errors.length > 0) || resolution.rawEffects !== undefined);
         const postResolutionQualities = resolution.qualities;
         const evalResultText = (text: string | undefined) => {
-            return evaluateText(text, postResolutionQualities, qualityDefs, null, 0);
+            return evaluateText(text, postResolutionQualities, qualityDefs, null, 0, {}, undefined, undefined, 0, undefined, engine.scopes);
         };
         const imageCode = resolution.image_code || storylet.image_code || "";
         
@@ -314,7 +319,7 @@ export default function StoryletDisplay({
                         {changes.map((change) => {
                             if (change.hidden && !showHidden) return null;
 
-                            const resolvedChangeText = evaluateText(change.changeText, postResolutionQualities, qualityDefs, null, 0);
+                            const resolvedChangeText = evaluateText(change.changeText, postResolutionQualities, qualityDefs, null, 0, {}, undefined, undefined, 0, undefined, engine.scopes);
                             const finalChange = {...change, changeText: resolvedChangeText};
                             const catDef = categories[change.category || ""] || categories['default'];
 
@@ -409,7 +414,7 @@ export default function StoryletDisplay({
     const safeOptions = storylet.options || [];
 
     const optionsToDisplay: DisplayOption[] = safeOptions
-        .filter(option => evaluateCondition(option.visible_if, qualities, qualityDefs, null, 0))
+        .filter(option => evaluateCondition(option.visible_if, qualities, qualityDefs, null, 0, {}, undefined, undefined, 0, engine.scopes))
         .map(option => {
             const isLocked = option.unlock_if ? !engine.evaluateCondition(option.unlock_if) : false;
             
@@ -426,7 +431,7 @@ export default function StoryletDisplay({
                 }
             }
 
-            const { chance, text } = getChallengeDetails(option.challenge, engine.getEffectiveQualitiesProxy(), qualityDefs);
+            const { chance, text } = getChallengeDetails(option.challenge, engine.getEffectiveQualitiesProxy(), qualityDefs, engine.scopes);
             const skillCheckText = chance !== null && !isLocked ? `${text} [${chance}%]` : '';
             return { ...option, isLocked, lockReason, skillCheckText, chance };
         });

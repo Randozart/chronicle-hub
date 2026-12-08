@@ -7,10 +7,11 @@ import { getContent, getAutofireStorylets } from '@/engine/contentCache';
 import { getCharacter, saveCharacterState, regenerateActions, processScheduledUpdates, checkLivingStories, enforceEquipmentVisibility } from '@/engine/characterService';
 import { isHeldOpportunity, isExpiredOpportunity } from '@/engine/opportunityEligibility';
 import { GameEngine } from '@/engine/gameEngine';
-import { getEvent, getWorldState } from '@/engine/worldService'; 
+import { getEvent, getWorldRuntimeState } from '@/engine/worldService';
 import { applyWorldUpdates, processAutoEquip } from '@/engine/resolutionService';
 import { verifyWorldAccess } from '@/engine/accessControl';
 import { CharacterDocument, SocialEvent } from '@/engine/models';
+import { LEGACY_WINTERSTRIKE, legacyRewardLevels, withAccountState } from '@/engine/endingHistory';
 
 export async function POST(request: NextRequest) {
     try {
@@ -20,8 +21,6 @@ export async function POST(request: NextRequest) {
         const { storyletId, optionId, storyId, characterId, guestState, targetCharacterId } = await request.json();
         const canDebug = await verifyWorldAccess(storyId, 'writer');
 
-        const gameData = await getContent(storyId);
-        const worldState = await getWorldState(storyId);
         let character = null;
 
         if (userId === 'guest' && guestState) {
@@ -38,10 +37,22 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Your part in this is done.', ended: true }, { status: 403 });
         }
             
+        const storyletDef = await getEvent(storyId, storyletId);
+        if (!storyletDef) return NextResponse.json({ error: 'Event not found' }, { status: 404 });
+
+        // A live edit can publish declarations before the choices that use them.
+        // Look up declarations after the card, independent of the content cache.
+        const [content, { worldState, accountQualities }] = await Promise.all([
+            getContent(storyId), getWorldRuntimeState(storyId),
+        ]);
+        const gameData = await withAccountState(
+            { ...content, settings: { ...content.settings, accountQualities } }, storyId, userId,
+        );
+
         if (gameData.settings.useActionEconomy) {
             character = await regenerateActions(character);
         }
-        character = await checkLivingStories(character);
+        character = await checkLivingStories(character, gameData.accountState);
         const engine = new GameEngine(character.qualities, gameData, character.equipment, worldState);
         
         if (character.dynamicQualities) {
@@ -49,10 +60,6 @@ export async function POST(request: NextRequest) {
             Object.assign(engine.worldContent.qualities, character.dynamicQualities);
         }
 
-        const storyletDef = await getEvent(storyId, storyletId);
-        
-        if (!storyletDef) return NextResponse.json({ error: 'Event not found' }, { status: 404 });
-        
         if (storyletDef.status === 'maintenance' && !canDebug) {
             return NextResponse.json({ error: 'This content is currently undergoing maintenance.' }, { status: 403 });
         }
@@ -140,7 +147,9 @@ export async function POST(request: NextRequest) {
                 return NextResponse.json({ error: 'That character is not here.' }, { status: 403 });
             }
             if (option.social_if) {
-                const targetEngine = new GameEngine(targetDoc.qualities, gameData, targetDoc.equipment, worldState);
+                // The target's checks never inherit the acting account's totals.
+                const targetData = await withAccountState(gameData, storyId, targetDoc.userId);
+                const targetEngine = new GameEngine(targetDoc.qualities, targetData, targetDoc.equipment, worldState);
                 if (targetDoc.dynamicQualities) {
                     Object.assign(targetEngine.worldContent.qualities, targetDoc.dynamicQualities);
                 }
@@ -178,7 +187,14 @@ export async function POST(request: NextRequest) {
             }
         }
 
+        if (targetDoc) engine.setTargetContext({ name: targetDoc.name, qualities: targetDoc.qualities });
+        const isScopedEnding = !!option.endsCharacter && !!gameData.settings.accountQualities;
+        const rewardLevelsBefore = option.endsCharacter && storyId === LEGACY_WINTERSTRIKE
+            ? legacyRewardLevels(engine.getQualities())
+            : undefined;
+        if (isScopedEnding && userId !== 'guest') engine.beginEndingAwards();
         const engineResult = engine.resolveOption(storyletDef, option);
+        const scopedAwards = engine.takeEndingAwards();
         character.qualities = engine.getQualities();
         const updatedWorldState = engine.getWorldQualities();
 
@@ -192,9 +208,14 @@ export async function POST(request: NextRequest) {
         processAutoEquip(character, engineResult.qualityChanges, gameData);
         enforceEquipmentVisibility(character, gameData);
 
-        // True endings: an option marked endsCharacter finishes the story. The
-        // flag rides on the character from here on — every play route refuses
-        // it, and GameHub swaps the hub for the ending screen.
+        // A finale can still use the old character rewards while the world is migrating.
+        // The explicit award for a counter takes precedence when both forms appear.
+        const legacyAwards = rewardLevelsBefore && Object.fromEntries(
+            Object.entries(legacyRewardLevels(character.qualities))
+                .map(([id, level]) => [id, Math.max(0, level - rewardLevelsBefore[id])] as const)
+                .filter(([, amount]) => amount > 0),
+        );
+        const accountAwards = (scopedAwards || legacyAwards) && { ...legacyAwards, ...scopedAwards };
         if (option.endsCharacter) {
             character.ended = {
                 endingId: option.endingId,
@@ -202,6 +223,7 @@ export async function POST(request: NextRequest) {
                 optionId: option.id,
                 optionName: option.name,
                 at: new Date(),
+                ...(accountAwards && { awards: accountAwards }),
             };
         }
 
@@ -294,6 +316,11 @@ export async function POST(request: NextRequest) {
                 }
             }
         }
+        if (accountAwards) {
+            for (const [id, value] of Object.entries(accountAwards)) {
+                if (gameData.accountState && Object.hasOwn(gameData.accountState, id)) gameData.accountState[id] += value;
+            }
+        }
         const postResolutionEngine = new GameEngine(character.qualities, gameData, character.equipment, updatedWorldState);
         if (character.dynamicQualities) {
              Object.assign(postResolutionEngine.worldContent.qualities, character.dynamicQualities);
@@ -357,8 +384,8 @@ export async function POST(request: NextRequest) {
         
         character.currentStoryletId = finalRedirectId || "";
         
-        if (userId !== 'guest') {
-            await saveCharacterState(character);
+        if (userId !== 'guest' && !await saveCharacterState(character, option.endsCharacter)) {
+            return NextResponse.json({ error: 'This character changed. Reload to continue.' }, { status: 409 });
         }
         
         const cleanTitle = postResolutionEngine.evaluateText(resolutionTitle(option, engineResult));
@@ -373,6 +400,7 @@ export async function POST(request: NextRequest) {
             newDefinitions: Object.keys(newDefinitions).length > 0 ? newDefinitions : undefined,
             equipment: character.equipment, 
             ended: character.ended,
+            accountState: accountAwards ? gameData.accountState : undefined,
             updatedHand: 'deck' in storyletDef || finalTags.has('clear_hand') ? character.opportunityHands : undefined, 
         
             pendingEvents: character.pendingEvents,

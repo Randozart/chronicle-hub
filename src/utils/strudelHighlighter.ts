@@ -46,7 +46,7 @@ function esc(s: string): string {
 function highlightTemplateExpr(expr: string): string {
     // Token regex — order matters (longer/more-specific first)
     const TOKEN_RE =
-        /(\$\$[a-zA-Z_][a-zA-Z0-9_]*)|(\$[a-zA-Z_][a-zA-Z0-9_]*)|(\b\d+(?:\.\d+)?\b)|(&&|\|\|(?!=)|[=!<>]=|>>|<<)|([:?|])|(["'])(?:[^"'\\]|\\.)*?\6|([+\-*\/%^!&~<>(),. \t\n]+)|([a-zA-Z_][a-zA-Z0-9_]*)/g;
+        /(\$\$[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*)|(\$[a-zA-Z_][a-zA-Z0-9_]*)|(\b\d+(?:\.\d+)?\b)|(&&|\|\|(?!=)|[=!<>]=|>>|<<)|([:?|])|(["'])(?:[^"'\\]|\\.)*?\6|([+\-*\/%^!&~<>(),. \t\n]+)|([a-zA-Z_][a-zA-Z0-9_]*)/g;
 
     return expr.replace(TOKEN_RE, (full, dvar, svar, num, op2, flowOp, _strDelim, misc, ident) => {
         if (dvar)    return `<span class="strudel-tmpl-dvar">${esc(dvar)}</span>`;

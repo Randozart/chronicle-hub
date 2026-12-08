@@ -36,13 +36,13 @@ export function parseAndQueueTimerInstruction(
             }
         }
 
-        const effMatch = effectStr.match(/\$([a-zA-Z0-9_]+)\s*(=|\+=|-=)\s*(.*)/);
+        const effMatch = effectStr.match(/^(?:\$\$(world)\.|\$(?:(world)\.)?)([a-zA-Z0-9_]+)\s*(=|\+=|-=)\s*(.*)$/);
         if (!effMatch) {
             console.warn(`[Scheduler] %${command}[${argsStr}] effect '${effectStr}' must look like $quality += value. Timer dropped.`);
         } else {
-            instruction.targetId = effMatch[1];
-            instruction.op = effMatch[2];
-            const valStr = effMatch[3];
+            const [, intrinsic, legacy, id, operation, valStr] = effMatch;
+            instruction.targetId = intrinsic || legacy ? `world.${id}` : id;
+            instruction.op = operation;
             const resolvedVal = ctx.evaluateText(`{${valStr}}`);
             instruction.value = isNaN(Number(resolvedVal)) ? resolvedVal : Number(resolvedVal);
         }

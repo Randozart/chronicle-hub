@@ -9,7 +9,7 @@ import { PlayerQualities } from '@/engine/models';
 import { AudioGraph, initializeAudioGraph, stopAllSound, setMasterVolume } from '@/engine/audio/graph';
 import { scheduleSequence } from '@/engine/audio/scheduler';
 import { PolySampler } from '@/engine/audio/polySampler';
-import { preprocessStrudelSource } from '@/engine/audio/strudelPreprocessor';
+import { preprocessStrudelSource, type ScoreScribeContext } from '@/engine/audio/strudelPreprocessor';
 import { getStrudelEngine, StrudelEngine } from '@/engine/audio/strudelEngine';
 
 interface LimiterSettings {
@@ -31,13 +31,13 @@ interface AudioContextType {
     stopPreviewNote: (note?: string) => void;
     /** Play a Strudel code string via the shared @strudel/web engine.
      *  @param fadeDuration - crossfade duration in ms (0 = instant with a brief silence gap to clear reverb tails). */
-    playStrudelTrack: (source: string, qualities?: PlayerQualities, sampleMap?: Record<string, string>, fadeDuration?: number) => void;
+    playStrudelTrack: (source: string, qualities?: PlayerQualities, sampleMap?: Record<string, string>, fadeDuration?: number, scribe?: ScoreScribeContext) => void;
     /** Stop Strudel playback, optionally fading out first. */
     stopStrudelTrack: (fadeDuration?: number) => void;
     /** True while the Strudel scheduler has an active track loaded. */
     isStrudelPlaying: boolean;
     /** Apply changed ScribeScript templates while the current scheduler keeps running. */
-    updateStrudelQualities: (newQualities: PlayerQualities) => void;
+    updateStrudelQualities: (newQualities: PlayerQualities, scribe?: ScoreScribeContext) => void;
     /** Play a one-shot audio sample by URL (for sound stings / UI effects). */
     playSample: (url: string, volume?: number) => void;
     /** Player audio preferences — persisted to localStorage. */
@@ -45,7 +45,7 @@ interface AudioContextType {
     stopMusic: () => void;
     claimWorldMusic: () => () => void;
     playWorldMusic: (world: string, track: Pick<LigatureTrack, 'id' | 'source' | 'renderedUrl'>,
-        qualities: PlayerQualities, instruments: InstrumentDefinition[], fadeDuration: number) => void;
+        qualities: PlayerQualities, instruments: InstrumentDefinition[], fadeDuration: number, scribe?: ScoreScribeContext) => void;
     isMusicPlaying: boolean;
     musicNeedsActivation: boolean;
     enableMusic: () => void;
@@ -433,8 +433,8 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const buildFinalCode = (source: string, qualities: PlayerQualities, sampleMap: Record<string, string>, vol?: number): string => {
-        const processed = preprocessStrudelSource(source, qualities);
+    const buildFinalCode = (source: string, qualities: PlayerQualities, sampleMap: Record<string, string>, scribe?: ScoreScribeContext): string => {
+        const processed = preprocessStrudelSource(source, qualities, scribe);
         const lines: string[] = [];
         // Cloud-uploaded samples declared inline (only when present).
         if (Object.keys(sampleMap).length > 0) {
@@ -445,7 +445,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         }
         const preGain = lines.length > 0 ? `${lines.join('\n')}\n\n${processed}` : processed;
         preGainCodeRef.current = preGain;
-        const effectiveVol = vol ?? musicVolume;
+        const effectiveVol = musicVolume;
         return effectiveVol < 0.999 ? `${preGain}\n.postgain(${effectiveVol.toFixed(3)})` : preGain;
     };
 
@@ -470,12 +470,13 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
         source: string,
         qualities: PlayerQualities = {},
         sampleMap: Record<string, string> = {},
-        fadeDuration: number = 0
+        fadeDuration: number = 0,
+        scribe?: ScoreScribeContext
     ) => {
         console.log('[AudioProvider] playStrudelTrack called:', { sourceLength: source.length, fadeDuration, musicMuted });
         if (musicMuted) return;
         const request = ++strudelRequestRef.current;
-        const finalCode = buildFinalCode(source, qualities, sampleMap);
+        const finalCode = buildFinalCode(source, qualities, sampleMap, scribe);
         currentStrudelSourceRef.current = source;
         lastStrudelCodeRef.current = finalCode;
         lastSampleMapRef.current = sampleMap;
@@ -522,10 +523,10 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
      * Re-evaluates the current Strudel track's ScribeScript templates against
      * new quality values. Skipped when nothing has changed.
      */
-    const updateStrudelQualities = (newQualities: PlayerQualities) => {
+    const updateStrudelQualities = (newQualities: PlayerQualities, scribe?: ScoreScribeContext) => {
         const source = currentStrudelSourceRef.current;
         if (!source.includes('{{') || !intendedPlayingRef.current) return;
-        const newCode = buildFinalCode(source, newQualities, lastSampleMapRef.current);
+        const newCode = buildFinalCode(source, newQualities, lastSampleMapRef.current, scribe);
         if (newCode === lastStrudelCodeRef.current) return;
         lastStrudelCodeRef.current = newCode;
         if (pendingStrudelCodeRef.current) pendingStrudelCodeRef.current = newCode;
@@ -660,7 +661,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
     };
 
     /** Selects a playback source once per track and keeps the same playback across route handoffs. */
-    const playWorldMusic: AudioContextType['playWorldMusic'] = (world, track, qualities, instruments, fadeDuration) => {
+    const playWorldMusic: AudioContextType['playWorldMusic'] = (world, track, qualities, instruments, fadeDuration, scribe) => {
         if (musicMuted) return;
         const { id, source } = track;
         const mediaUrl = track.renderedUrl?.trim();
@@ -677,7 +678,7 @@ export function AudioProvider({ children }: { children: React.ReactNode }) {
                 void playTrack(source, instruments, qualities);
             } else {
                 stopLigature();
-                playStrudelTrack(source, qualities, {}, fadeDuration);
+                playStrudelTrack(source, qualities, {}, fadeDuration, scribe);
             }
         };
         if (!url) {

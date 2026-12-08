@@ -1,3 +1,4 @@
+import { withAccountState } from '@/engine/endingHistory';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
@@ -55,14 +56,19 @@ export async function GET(request: NextRequest) {
 
         const candidates = await client.db(DB_NAME)
             .collection<CharacterDocument>('characters')
-            .find(query, { projection: { characterId: 1, name: 1 } })
+            .find(query, { projection: {
+                characterId: 1, name: 1,
+                ...(option.social_if && { qualities: 1, equipment: 1, dynamicQualities: 1, userId: 1 }),
+            } })
             .limit(100)
             .toArray();
 
         const results: { characterId: string; name: string }[] = [];
         for (const cand of candidates) {
             if (option.social_if) {
-                const candEngine = new GameEngine(cand.qualities || {}, gameData, cand.equipment || {}, worldState);
+                const candidateData = option.social_if.includes('$$account.')
+                    ? await withAccountState(gameData, storyId, cand.userId) : gameData;
+                const candEngine = new GameEngine(cand.qualities || {}, candidateData, cand.equipment || {}, worldState);
                 if (cand.dynamicQualities) {
                     Object.assign(candEngine.worldContent.qualities, cand.dynamicQualities);
                 }

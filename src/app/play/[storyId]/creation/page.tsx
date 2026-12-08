@@ -1,3 +1,7 @@
+import { getServerSession } from 'next-auth/next';
+import { authOptions } from '@/lib/auth';
+import { withAccountState } from '@/engine/endingHistory';
+import { getWorldState } from '@/engine/worldService';
 import { getContent } from '@/engine/contentCache';
 import CreationForm from '@/components/CreationForm';
 import CreationMusic from '@/components/CreationMusic';
@@ -13,7 +17,12 @@ export default async function CreationPage({ params, searchParams }: Props) {
     const isPlaytest = resolvedSearchParams.playtest === 'true';
 
     if (!storyId) return <div>Error: No story specified.</div>;
-    const gameData = await getContent(storyId, isPlaytest);
+    const [session, content, world] = await Promise.all([
+        getServerSession(authOptions), getContent(storyId, isPlaytest), getWorldState(storyId),
+    ]);
+    const userId = (session?.user as { id?: string } | undefined)?.id;
+    const gameData = await withAccountState(content, storyId, userId);
+    const scopes = { world, account: gameData.accountState };
     
     const rawRules = gameData.char_create || {};
     const rules: any = {};
@@ -56,6 +65,7 @@ export default async function CreationPage({ params, searchParams }: Props) {
                 regions={gameData.regions}
                 tracks={gameData.music}
                 instruments={gameData.instruments}
+                scribe={{ definitions: qualityDefs, scopes }}
             />
             <div className="container">
                 <h1 style={{ 
@@ -76,6 +86,7 @@ export default async function CreationPage({ params, searchParams }: Props) {
                     imageLibrary={imageLibrary} 
                     allowScribeScript={allowScribeScript}
                     settings={gameData.settings}
+                    scopes={scopes}
                 />
 
                 

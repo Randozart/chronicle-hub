@@ -40,6 +40,35 @@ export default function SettingsGameSystem({ settings, onChange, storyId, qualit
     return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
             <div>
+                <fieldset>
+                    <legend>Account qualities</legend>
+                    <p className="special-desc">Select counters that a finishing choice can award across characters in this world.</p>
+                    <select
+                        aria-label="Add account quality"
+                        value=""
+                        onChange={event => {
+                            const quality = qualityDefs.find(def => def.id === event.target.value);
+                            if (quality) handleChange('accountQualities', {
+                                ...settings.accountQualities, [quality.id]: quality.name || quality.id,
+                            });
+                        }}
+                    >
+                        <option value="">Add a counter</option>
+                        {qualityDefs.filter(def => def.type === QualityType.Counter && /^[a-zA-Z0-9_]+$/.test(def.id)
+                            && !Object.hasOwn(settings.accountQualities ?? {}, def.id))
+                            .map(def => <option key={def.id} value={def.id}>{def.name || def.id}</option>)}
+                    </select>
+                    {Object.entries(settings.accountQualities ?? {}).map(([id, label]) => (
+                        <p key={id}>{label} <code>{`$$account.${id}`}</code>{' '}
+                            <button type="button" onClick={() => handleChange('accountQualities',
+                                Object.fromEntries(Object.entries(settings.accountQualities ?? {}).filter(([key]) => key !== id)))}>
+                                Remove
+                            </button>
+                        </p>
+                    ))}
+                </fieldset>
+            </div>
+            <div>
                 <h4 style={{ margin: '0 0 1rem 0', color: 'var(--tool-text-main)', borderBottom: '1px solid var(--tool-border)', paddingBottom: '0.5rem' }}>
                     Action Economy & Time
                 </h4>

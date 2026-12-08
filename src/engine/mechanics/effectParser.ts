@@ -1,3 +1,4 @@
+import { SCOPED_REFERENCE } from '../scribescript/scopes';
 // src/engine/mechanics/effectParser.ts
 import { sanitizeScribeScript } from '../scribescript/utils';
 import { EngineContext } from './types';
@@ -222,6 +223,12 @@ export function parseAndApplyEffects(
             if (assignMatch) {
                 const [, rawLhs, metaStr, op, valStr] = assignMatch;
                 let qid = rawLhs.trim();
+                const intrinsic = qid.startsWith('$$') ? SCOPED_REFERENCE.exec(qid) : null;
+                if (qid.startsWith('$$') && (!intrinsic || intrinsic[3] || !['account', 'world'].includes(intrinsic[1]))) {
+                    ctx.errors.push(`Invalid scoped effect destination '${qid}'.`);
+                    continue;
+                }
+                if (intrinsic?.[1] === 'world') qid = `world.${intrinsic[2]}`;
 
                 // Since we're already parsing effects, we can assume aliases and special prefixes. This also covers dynamic quality IDs, 
                 // and means we don't need to resolve them here. This also covers an ID already starting without a special char, like from the %pick macro.
@@ -255,15 +262,19 @@ export function parseAndApplyEffects(
                 // as the operation implies a change of 1 to be handled in changeQuality.
                 let val: string | number = 0;
                 if (op !== '++' && op !== '--') {
-                    if (!isNaN(Number(valStr)) && valStr.trim() !== "") {
-                        val = Number(valStr);
+                    const rawValue = valStr.trim();
+                    const evaluated = rawValue.startsWith('$$') ? ctx.evaluateText(`{${rawValue}}`) : rawValue;
+                    if (evaluated !== '' && !isNaN(Number(evaluated))) {
+                        val = Number(evaluated);
                     } else {
-                        val = valStr.replace(/^['"]|['"]$/g, "");
+                        val = evaluated.replace(/^['"]|['"]$/g, "");
                     }
                 }
 
                 // Call changeQuality with the parsed parameters, qid, op, val, and metadata.
-                if (qid && qid !== "nothing" && qid !== "undefined") {
+                if (intrinsic?.[1] === 'account') {
+                    ctx.awardAccountQuality(intrinsic[2], op, val);
+                } else if (qid && qid !== "nothing" && qid !== "undefined") {
                     changeQuality(ctx, qid, op, val, metadata);
                 }
             }

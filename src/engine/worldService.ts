@@ -5,17 +5,22 @@ import { WorldConfig, Storylet, Opportunity, WorldSettings, PlayerQualities } fr
 
 const DB_NAME = process.env.MONGODB_DB_NAME || 'chronicle-hub-db';
 
-export const getWorldState = async (worldId: string): Promise<PlayerQualities> => {
+/** Read live account declarations alongside world state for choice resolution. */
+export async function getWorldRuntimeState(worldId: string): Promise<{
+    worldState: PlayerQualities;
+    accountQualities?: WorldSettings['accountQualities'];
+}> {
     const client = await clientPromise;
-    const db = client.db(DB_NAME);
-    
-    const world = await db.collection('worlds').findOne(
-        { worldId }, 
-        { projection: { worldState: 1 } }
+    const world = await client.db(DB_NAME).collection('worlds').findOne(
+        { worldId },
+        { projection: { worldState: 1, 'settings.accountQualities': 1 } },
     );
+    return { worldState: world?.worldState ?? {}, accountQualities: world?.settings?.accountQualities };
+}
 
-    return (world?.worldState as PlayerQualities) || {};
-};
+export const getWorldState = async (worldId: string): Promise<PlayerQualities> =>
+    (await getWorldRuntimeState(worldId)).worldState;
+
 const injectIds = <T>(data: Record<string, T> | T[] | undefined): Record<string, T> | T[] => {
     if (!data) {
         return {}; 

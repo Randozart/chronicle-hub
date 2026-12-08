@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import clientPromise from '@/engine/database';
 import { getCharacter } from '@/engine/characterService';
+import { getAccountEndingHistory } from '@/engine/endingHistory';
 import { ChronicleDocument } from '@/engine/models';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -26,13 +27,14 @@ export async function GET() {
 
     try {
         const client = await clientPromise;
-        const chronicles = await client.db(process.env.MONGODB_DB_NAME || 'chronicle-hub-db')
-            .collection<ChronicleDocument>('chronicles')
-            .find({ userId })
-            .sort({ at: -1 })
-            .limit(50)
-            .toArray();
-        return NextResponse.json({ success: true, chronicles });
+        const db = client.db(process.env.MONGODB_DB_NAME || 'chronicle-hub-db');
+        const [chronicles, endingHistory] = await Promise.all([
+            db.collection<ChronicleDocument>('chronicles').find({ userId }).sort({ at: -1 }).limit(50).toArray(),
+            getAccountEndingHistory(db, userId),
+        ]);
+        return NextResponse.json({ success: true, chronicles, endingHistory }, {
+            headers: { 'Cache-Control': 'private, no-store' },
+        });
     } catch (e) {
         console.error('Chronicle List Error:', e);
         return NextResponse.json({ error: errText(e) }, { status: 500 });
@@ -73,6 +75,7 @@ export async function POST(request: NextRequest) {
             characterName: character.name,
             endingId: character.ended.endingId,
             endingName: character.ended.optionName,
+            endingAwards: character.ended.awards,
             epitaph: typeof body.epitaph === 'string' ? body.epitaph.slice(0, 200) : undefined,
             stats,
             // Full final snapshot — enough to render a memorial sheet later.

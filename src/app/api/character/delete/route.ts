@@ -1,41 +1,42 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import clientPromise from '@/engine/database';
+import { archiveCharacterEnding } from '@/engine/endingHistory';
+import type { CharacterDocument } from '@/engine/models';
 import { authOptions } from '@/lib/auth';
 
 export async function DELETE(request: NextRequest) {
     const session = await getServerSession(authOptions);
-    if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const userId = (session?.user as { id?: string } | undefined)?.id;
+    if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const { storyId, characterId } = await request.json();
-    const userId = (session.user as any).id;
-
-    if (!storyId || !characterId) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
+    const ids = Array.isArray(characterId) ? characterId : [characterId];
+    if (typeof storyId !== 'string' || !storyId || !ids.length || ids.some(id => typeof id !== 'string' || !id)) {
+        return NextResponse.json({ error: 'Invalid story or character ID' }, { status: 400 });
+    }
 
     const client = await clientPromise;
     const db = client.db(process.env.MONGODB_DB_NAME || 'chronicle-hub-db');
+    const characters = db.collection<CharacterDocument>('characters');
 
-    let result;
-    if (Array.isArray(characterId)) {
-        console.log(`[API: DELETE /character/delete] User ${userId} deleting ${characterId.length} characters from story '${storyId}'.`);
-        if (characterId.length === 0) return NextResponse.json({ error: 'Empty characterId array' }, { status: 400 });
-        result = await db.collection('characters').deleteMany({
-            userId,
-            storyId,
-            characterId: { $in: characterId }
-        });
-    } else {
-        console.log(`[API: DELETE /character/delete] User ${userId} deleting character '${characterId}' from story '${storyId}'.`);
-        result = await db.collection('characters').deleteOne({
-            userId,
-            storyId,
-            characterId
-        });
+    let deletedCount = 0;
+    for (const id of new Set<string>(ids)) {
+        const scope = { userId, storyId, characterId: id };
+        // If the character finishes concurrently, this delete skips the record.
+        const active = await characters.deleteOne({ ...scope, ended: { $not: { $type: 'object' } } });
+        if (active.deletedCount) {
+            deletedCount += active.deletedCount;
+            continue;
+        }
+        const finished = await characters.findOne({ ...scope, ended: { $type: 'object' } });
+        if (!finished) continue;
+
+        await archiveCharacterEnding(db, userId, finished);
+        const result = await characters.deleteOne({ ...scope, _id: finished._id });
+        deletedCount += result.deletedCount;
     }
 
-    if (result.deletedCount > 0) {
-        return NextResponse.json({ success: true, deletedCount: result.deletedCount });
-    } else {
-        return NextResponse.json({ error: 'Character(s) not found' }, { status: 404 });
-    }
+    if (deletedCount) return NextResponse.json({ success: true, deletedCount });
+    return NextResponse.json({ error: 'Character(s) not found' }, { status: 404 });
 }

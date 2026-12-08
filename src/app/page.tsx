@@ -6,14 +6,32 @@ import WorldCard from '@/components/dashboard/WorldCard';
 import CreateWorldModal from '@/components/dashboard/CreateWorldModal';
 import SystemMessageBanner from '@/components/SystemMessageBanner';
 import DashboardHeader from '@/components/dashboard/DashboardHeader';
+import type { AccountEndingHistory } from '@/engine/endingHistory';
+
+type ChronicleSummary = {
+    chronicleId: string;
+    characterName: string;
+    endingName?: string;
+    epitaph?: string;
+    stats?: Record<string, number>;
+    at: string;
+};
 
 export default function Dashboard() {
-    const { status } = useSession();
+    const { status, data: session } = useSession();
+    const userId = (session?.user as { id?: string } | undefined)?.id;
     const [data, setData] = useState<{ myWorlds: any[], playedWorlds: any[], worlds?: any[], isSystemAdmin?: boolean } | null>(null);
     const [showCreate, setShowCreate] = useState(false);
     const [activeTab, setActiveTab] = useState<'my' | 'discover'>('my');
     const [platformMsg, setPlatformMsg] = useState<any>(null);
-    const [chronicles, setChronicles] = useState<Array<{ chronicleId: string; characterName: string; endingName?: string; epitaph?: string; stats?: Record<string, number>; at: string }>>([]);
+    const [accountRecords, setAccountRecords] = useState<{
+        userId: string;
+        chronicles: ChronicleSummary[];
+        endingHistory: AccountEndingHistory;
+    }>();
+    const records = accountRecords?.userId === userId ? accountRecords : undefined;
+    const chronicles = records?.chronicles ?? [];
+    const endingWorlds = records?.endingHistory.worlds ?? [];
 
     useEffect(() => {
         if (status === 'loading') return;
@@ -37,11 +55,19 @@ export default function Dashboard() {
     }, []);
 
     useEffect(() => {
-        if (status !== 'authenticated') return;
-        fetch('/api/chronicles').then(r => r.json()).then(d => {
-            if (d?.success) setChronicles(d.chronicles || []);
+        if (!userId) return;
+        const controller = new AbortController();
+        fetch('/api/chronicles', { signal: controller.signal }).then(r => r.json()).then(d => {
+            if (d?.success && !controller.signal.aborted) {
+                setAccountRecords({
+                    userId,
+                    chronicles: d.chronicles ?? [],
+                    endingHistory: d.endingHistory ?? { worlds: [] },
+                });
+            }
         }).catch(() => {});
-    }, [status]);
+        return () => controller.abort();
+    }, [userId]);
 
     const dismissPlatformMsg = async () => {
          if (!platformMsg) return;
@@ -140,6 +166,33 @@ export default function Dashboard() {
                                 ))}
                             </div>
                         </>
+                    )}
+
+                    {activeTab === 'my' && endingWorlds.length > 0 && (
+                        <section aria-labelledby="ending-history">
+                            <h2 className="section-title" id="ending-history">Ending History</h2>
+                            <div className="dashboard-grid">
+                                {endingWorlds.map(world => (
+                                    <article key={world.storyId} className="ending-history-card">
+                                        <h3>{world.title}</h3>
+                                        {world.awards && Object.keys(world.awards).length > 0 && (
+                                            <p>{Object.entries(world.awards).map(([id, value]) => (
+                                                <span key={id} className="ending-history-award">
+                                                    {world.awardLabels?.[id] ?? id} <strong>{value}</strong>
+                                                </span>
+                                            ))}</p>
+                                        )}
+                                        <ul>
+                                            {world.endings.map(ending => (
+                                                <li key={ending.id}>
+                                                    {ending.name}{ending.count > 1 && ` (×${ending.count})`}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </article>
+                                ))}
+                            </div>
+                        </section>
                     )}
 
                     {activeTab === 'my' && chronicles.length > 0 && (

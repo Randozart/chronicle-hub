@@ -1,3 +1,4 @@
+import { withAccountState } from '@/engine/endingHistory';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from "@/lib/auth";
@@ -25,7 +26,7 @@ let character = null;
     if (!character) return NextResponse.json({ error: 'Character not found' }, { status: 404 });
     if (character.ended) return NextResponse.json({ error: 'Your part in this is done.', ended: true }, { status: 403 });
 
-    const gameData = await getContent(storyId);
+    const gameData = await withAccountState(await getContent(storyId), storyId, userId);
     const targetLoc = gameData.locations[targetLocationId];
     
     if (!targetLoc) {

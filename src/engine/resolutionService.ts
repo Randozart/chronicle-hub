@@ -1,5 +1,5 @@
 import clientPromise from '@/engine/database';
-import { CharacterDocument, WorldConfig, PlayerQualities, QualityChangeInfo } from './models';
+import { CharacterDocument, WorldConfig, QualityType, QualityChangeInfo } from './models';
 import { saveCharacterState } from './characterService';
 
 const DB_NAME = process.env.MONGODB_DB_NAME || 'chronicle-hub-db';
@@ -18,13 +18,13 @@ export async function applyWorldUpdates(
     
     for (const change of worldChanges) {
         const key = `worldState.${change.qid}`;
-        const val = change.stringValue !== undefined ? change.stringValue : change.levelAfter;
         
         updates[key] = { 
             qualityId: change.qid, 
             type: change.type, 
-            level: typeof val === 'number' ? val : 0,
-            stringValue: typeof val === 'string' ? val : undefined
+            level: change.levelAfter,
+            changePoints: change.cpAfter,
+            ...(change.type === QualityType.String && { stringValue: change.stringValue })
         };
     }
 

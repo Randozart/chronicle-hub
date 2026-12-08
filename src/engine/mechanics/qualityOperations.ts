@@ -8,7 +8,11 @@ export function changeQuality(
     value: number | string, 
     metadata: { desc?: string; source?: string; hidden?: boolean }
 ): void {
-    const def = ctx.worldContent.qualities[qid];
+    const isWorld = qid.startsWith('world.');
+    const effectiveQid = isWorld ? qid.substring(6) : qid;
+    const def = Object.hasOwn(ctx.worldContent.qualities, qid) ? ctx.worldContent.qualities[qid]
+        : isWorld && Object.hasOwn(ctx.worldContent.qualities, effectiveQid)
+            ? ctx.worldContent.qualities[effectiveQid] : undefined;
     if (!def) {
         const msg = `[GameEngine] Unknown quality '${qid}'. Skipping.`;
         console.warn(msg);
@@ -21,13 +25,7 @@ export function changeQuality(
         return;
     }
 
-    let targetState = ctx.qualities;
-    let effectiveQid = qid;
-    
-    if (qid.startsWith('world.')) {
-        targetState = ctx.worldQualities;
-        effectiveQid = qid.substring(6);
-    }
+    const targetState = isWorld ? ctx.worldQualities : ctx.qualities;
 
     if (!targetState[effectiveQid]) {
         targetState[effectiveQid] = { 
@@ -165,7 +163,7 @@ export function changeQuality(
             maxLevel: resolvedMax,
             stringValue: qState.stringValue,
             changeText,
-            scope: qid.startsWith('world.') ? 'world' : 'character',
+            scope: isWorld ? 'world' : 'character',
             overrideDescription: metadata.desc ? changeText : undefined,
             hidden: isHidden 
         });

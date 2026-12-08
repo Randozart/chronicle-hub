@@ -154,11 +154,11 @@ export default function OpportunityHand({
                         const evaluatedName = engine.evaluateText(card.name, { qid: card.id, state: qualities[card.id] });
                         const evaluatedShort = card.short ? engine.evaluateText(card.short, { qid: card.id, state: qualities[card.id] }) : "";
                         
-                        const isValid = evaluateCondition(card.draw_condition, qualities, qualityDefs, null, 0);
+                        const isValid = evaluateCondition(card.draw_condition, qualities, qualityDefs, null, 0, {}, undefined, undefined, 0, engine.scopes);
                         const isTransient = !card.keep_if_invalid;
                         if (isTransient && !isValid) {return null;}
 
-                        const isLocked = card.unlock_if ? !evaluateCondition(card.unlock_if, qualities, qualityDefs, null, 0) : false;
+                        const isLocked = card.unlock_if ? !evaluateCondition(card.unlock_if, qualities, qualityDefs, null, 0, {}, undefined, undefined, 0, engine.scopes) : false;
                         
                         const discardButton = (card.can_discard !== false && onDiscard) ? (
                             <button 

@@ -1,3 +1,5 @@
+import { getWorldState } from '@/engine/worldService';
+import { withAccountState } from '@/engine/endingHistory';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from "@/lib/auth";
@@ -20,7 +22,7 @@ export async function POST(request: NextRequest) {
 
     if (!character) return NextResponse.json({ error: 'Character not found' }, { status: 404 });
 
-    const gameData = await getContent(storyId);
+    const gameData = await withAccountState({ ...await getContent(storyId), worldState: await getWorldState(storyId) }, storyId, userId);
     
     // Instantiate Engine early to check ScribeScript evaluated tags on equipment
     const engine = new GameEngine(character.qualities, gameData, character.equipment);

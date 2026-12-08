@@ -10,7 +10,29 @@
 // becomes:
 //   note("c3 e3").s("piano").cpm(120).gain(0.8)
 
-import { PlayerQualities } from '@/engine/models';
+import type { PlayerQualities, QualityDefinition } from '@/engine/models';
+import { SCOPED_REFERENCE, SCOPED_TOKEN, type ScribeScopes } from '../scribescript/scopes';
+import { evaluateCondition, evaluateText, readScribeVariable } from '../textProcessor';
+
+export interface ScoreScribeContext {
+    definitions?: Record<string, QualityDefinition>;
+    scopes?: ScribeScopes;
+}
+
+const SCORE_REFERENCE = new RegExp(String.raw`${SCOPED_TOKEN}|(?:\$\$?|#)[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*`, 'g');
+const QUALITY_REFERENCE = /^[$#][a-zA-Z_][\w]*(?:\.[\w]+)*$/;
+
+function formatScoreVariable(value: string | number, before: string, after: string): string {
+    if (typeof value !== 'string') return String(value);
+    const quoted = JSON.stringify(value);
+    const leftQuote = before.slice(-1);
+    // Keep traditional templates placed directly inside a JS string literal.
+    if (leftQuote === after[0] && (leftQuote === "'" || leftQuote === '"')) {
+        const content = quoted.slice(1, -1);
+        return leftQuote === "'" ? content.replace(/'/g, "\\'") : content;
+    }
+    return quoted;
+}
 
 /**
  * Builds a variable context from PlayerQualities for use in expression evaluation.
@@ -65,7 +87,8 @@ function evaluateExpression(expression: string, ctx: Record<string, unknown>): s
  */
 export function resolveAudioRefList(
     ref: string | undefined,
-    qualities: PlayerQualities
+    qualities: PlayerQualities,
+    context?: ScoreScribeContext
 ): string[] {
     if (!ref) return [];
     const ctx = buildContext(qualities);
@@ -77,8 +100,7 @@ export function resolveAudioRefList(
         const condition = content.slice(0, colonIdx).trim();
         const branches = content.slice(colonIdx + 1).split('|');
         try {
-            const condResult = evaluateExpression(condition, ctx);
-            const isTrue = condResult !== 'false' && condResult !== '0' && condResult.trim() !== '';
+            const isTrue = evaluateScoreCondition(condition, qualities, ctx, context);
             return (isTrue ? (branches[0] ?? '') : (branches[1] ?? '')).trim();
         } catch {
             return _match;
@@ -100,72 +122,77 @@ export function resolveAudioRefList(
  */
 export function resolveAudioRef(
     ref: string | undefined,
-    qualities: PlayerQualities
+    qualities: PlayerQualities,
+    context?: ScoreScribeContext
 ): string | undefined {
-    const options = resolveAudioRefList(ref, qualities);
+    const options = resolveAudioRefList(ref, qualities, context);
     if (options.length === 0) return undefined;
     return options[Math.floor(Math.random() * options.length)];
 }
 
-/**
- * Evaluates a ScribeScript conditional shorthand expression:
- *   condition : trueValue | falseValue
- *
- * This is an alternative to the JS ternary (condition ? a : b) that matches
- * the syntax used in audio ref fields. Only applied when no `?` is present
- * (to avoid ambiguity with JS ternary expressions).
- *
- * Returns the resolved string, or null if the expression does not match the
- * conditional pattern.
- */
-function tryConditionalTemplate(expression: string, ctx: Record<string, unknown>): string | null {
-    // Only apply our shorthand if there is no JS ternary `?` in the expression
-    if (expression.includes('?')) return null;
+function evaluateScoreFormula(
+    expression: string, qualities: PlayerQualities, legacyContext: Record<string, unknown>, context?: ScoreScribeContext,
+): string {
+    if (!expression.includes('$$') && !expression.includes('#')) return evaluateExpression(expression, legacyContext);
+    const bound = { ...legacyContext };
+    let scopeIndex = 0;
+    const tokens = new RegExp(String.raw`"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|${SCORE_REFERENCE.source}`, 'g');
+    const formula = expression.replace(tokens, ref => {
+        if (!SCOPED_REFERENCE.test(ref) && !ref.startsWith('#')) return ref;
+        const value = readScribeVariable(ref, qualities, context?.definitions ?? {}, context?.scopes);
+        if (typeof value === 'string' && value.startsWith('[Unknown:')) throw new Error(`Unknown score reference ${ref}`);
+        const key = `__chronicle_scope_${scopeIndex++}`;
+        bound[key] = value;
+        return key;
+    });
+    return evaluateExpression(formula, bound);
+}
 
-    // Match: <condition> : <trueBranch> | <falseBranch>
-    // Uses a non-greedy match on the condition to find the first bare `:`.
-    // The `s` flag allows `.` to span newlines.
-    const match = expression.match(/^([\s\S]+?)\s*:\s*([\s\S]+?)\s*\|\s*([\s\S]+)$/);
-    if (!match) return null;
-
-    const [, condition, trueBranch, falseBranch] = match;
-    try {
-        const condResult = evaluateExpression(condition.trim(), ctx);
-        const isTrue = condResult !== 'false' && condResult !== '0' && condResult.trim() !== '';
-        return (isTrue ? trueBranch : falseBranch).trim();
-    } catch {
-        return null; // Fall through to plain JS evaluation
+function evaluateScoreCondition(
+    condition: string, qualities: PlayerQualities, legacyContext: Record<string, unknown>, context?: ScoreScribeContext,
+): boolean {
+    // Existing audio templates can use JS operators and bare $$string values.
+    if (!condition.includes('$$') || [...condition.matchAll(SCORE_REFERENCE)].every(([ref]) => !ref.startsWith('$$') || SCOPED_REFERENCE.test(ref))) {
+        if (!/[?]/.test(condition) && !/===|!==/.test(condition)) {
+            return evaluateCondition(condition, qualities, context?.definitions, null, 0,
+                {}, undefined, undefined, 0, context?.scopes);
+        }
     }
+    const result = evaluateScoreFormula(condition, qualities, legacyContext, context);
+    return result !== 'false' && result !== '0' && result.trim() !== '';
 }
 
 /**
- * Replaces all {{expression}} placeholders in the given Strudel source with
- * the evaluated value of each expression, using the provided player qualities
- * as the variable context.
- *
- * Two expression syntaxes are supported:
- *
- *   {{$bpm + 10}}              — any JavaScript expression
- *   {{$combat > 5 : 200 | 100}} — ScribeScript conditional shorthand
- *                                  (equivalent to $combat > 5 ? 200 : 100)
- *
- * If an expression fails to evaluate, the original placeholder is preserved.
+ * Use native ScribeScript for quality references and conditional templates.
+ * Existing JavaScript formulae and bare $$string aliases remain supported.
  */
 export function preprocessStrudelSource(
     source: string,
-    qualities: PlayerQualities
+    qualities: PlayerQualities,
+    context?: ScoreScribeContext
 ): string {
-    const ctx = buildContext(qualities);
-    return source.replace(/\{\{([\s\S]*?)\}\}/g, (_match, expression: string) => {
+    const legacyContext = buildContext(qualities);
+    return source.replace(/\{\{([\s\S]*?)\}\}/g, (original, expression: string, index: number) => {
         const trimmed = expression.trim();
         try {
-            // Try ScribeScript conditional shorthand first: condition : true | false
-            const conditional = tryConditionalTemplate(trimmed, ctx);
-            if (conditional !== null) return conditional;
-            // Fall back to plain JavaScript expression
-            return evaluateExpression(trimmed, ctx);
+            if (SCOPED_REFERENCE.test(trimmed) || QUALITY_REFERENCE.test(trimmed)) {
+                const value = readScribeVariable(trimmed, qualities, context?.definitions ?? {}, context?.scopes);
+                if (typeof value === 'string' && value.startsWith('[Unknown:')) return original;
+                return formatScoreVariable(value, source.slice(0, index), source.slice(index + original.length));
+            }
+            const conditional = !trimmed.includes('?') &&
+                trimmed.match(/^([\s\S]+?)\s*:\s*([\s\S]+?)\s*\|\s*([\s\S]+)$/);
+            if (conditional) {
+                const [, check, yes, no] = conditional;
+                if (no.includes(':') && !/===|!==/.test(trimmed)) {
+                    return evaluateText(`{${trimmed}}`, qualities, context?.definitions ?? {}, null, 0,
+                        {}, undefined, undefined, 0, undefined, context?.scopes);
+                }
+                return (evaluateScoreCondition(check, qualities, legacyContext, context) ? yes : no).trim();
+            }
+            return evaluateScoreFormula(trimmed, qualities, legacyContext, context);
         } catch {
-            return _match; // Preserve the original template on error
+            return original;
         }
     });
 }
@@ -174,7 +201,7 @@ export function preprocessStrudelSource(
 export function extractStrudelVariables(source: string): string[] {
     const names = new Set<string>();
     for (const [, expression] of source.matchAll(/\{\{([\s\S]*?)\}\}/g)) {
-        for (const [reference] of expression.matchAll(/\$\$?[a-zA-Z_][a-zA-Z0-9_]*/g)) {
+        for (const [reference] of expression.matchAll(SCORE_REFERENCE)) {
             names.add(reference);
         }
     }

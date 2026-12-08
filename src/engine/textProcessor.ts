@@ -1,7 +1,8 @@
 // src/engine/textProcessor.ts
 
 import { safeEval } from '@/utils/safeEval';
-import { PlayerQualities, QualityDefinition, QualityState, QualityType, TargetEvalContext } from './models';
+import { PlayerQualities, QualityDefinition, QualityState, QualityType } from './models';
+import { SCOPED_REFERENCE, SCOPED_TOKEN, type ScribeScopes } from './scribescript/scopes';
 import { ScribeEvaluator } from './scribescript/types';
 import { splitTopLevelBoolean, unwrapOuterParentheses } from './scribescript/boolean';
 
@@ -13,7 +14,7 @@ const SEPARATORS: Record<string, string> = {
     'comma': ', ', 'pipe': ' | ', 'newline': '\n', 'break': '<br/>', 'and': ' and ', 'space': ' ' 
 };
 
-const VARIABLE_REGEX = /((?<!\\)[@#\$](?:\{.*?\}|[a-zA-Z0-9_]+|\(.*?\))|(?<!\\)\$\.)(?:\[([\s\S]*?)\])?((?:\.[a-zA-Z0-9_]+)*)/g;
+const VARIABLE_REGEX = new RegExp(String.raw`(?<![\\$])(?:${SCOPED_TOKEN}|([@#\$](?:\{.*?\}|[a-zA-Z0-9_]+|\(.*?\))|\$\.)(?:\[([\s\S]*?)\])?((?:\.[a-zA-Z0-9_]+)*))`, 'g');
 
 /**
  * Removes `{ // comments }` from ScribeScript strings
@@ -72,7 +73,7 @@ export function evaluateText(
     logger?: TraceLogger,
     depth: number = 0,
     locals?: Record<string, number | string>,
-    targetCtx?: TargetEvalContext | null
+    scopes?: ScribeScopes
 ): string {
     if (!rawText) return '';
     if (selfContext && depth === 0) {
@@ -85,13 +86,21 @@ export function evaluateText(
     const effectiveAliases = aliases || {}; 
     
     try {
-        return evaluateRecursive(cleanText, 'TEXT', qualities, qualityDefs, effectiveAliases, selfContext, resolutionRoll, errors, logger, depth, locals, targetCtx);
+        return evaluateRecursive(cleanText, 'TEXT', qualities, qualityDefs, effectiveAliases, selfContext, resolutionRoll, errors, logger, depth, locals, scopes);
     } catch (e: any) {
         const msg = `Fatal Parser Error: ${e.message}`;
         console.error(msg);
         if (errors) errors.push(msg);
         return `[ERROR: ${e.message}]`;
     }
+}
+
+/** Reads a single score variable without stringifying a numeric or text value. */
+export function readScribeVariable(
+    reference: string, qualities: PlayerQualities, definitions: Record<string, QualityDefinition>, scopes?: ScribeScopes,
+): string | number {
+    return resolveVariable(reference, qualities, definitions, {}, null, 0,
+        undefined, undefined, 0, evaluateText, scopes);
 }
 
 /**
@@ -111,7 +120,7 @@ function evaluateRecursive(
     logger?: TraceLogger,
     depth: number = 0,
     locals?: Record<string, number | string>,
-    targetCtx?: TargetEvalContext | null
+    scopes?: ScribeScopes
 ): string {
     let currentText = text;
     let currentBlock = ""; 
@@ -129,7 +138,7 @@ function evaluateRecursive(
                 logger(`Eval: ${blockWithBraces}`, depth);
             }
 
-            const resolvedValue = evaluateExpression(blockContent, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth + 1, locals, targetCtx);
+            const resolvedValue = evaluateExpression(blockContent, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth + 1, locals, scopes);
             
             const safeValue = (resolvedValue === undefined || resolvedValue === null) ? "" : resolvedValue.toString().trim();
             
@@ -141,7 +150,7 @@ function evaluateRecursive(
         }
 
         if (context === 'LOGIC') {
-            return evaluateExpression(currentText, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, locals, targetCtx).toString();        
+            return evaluateExpression(currentText, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, locals, scopes).toString();
         } else {
             return currentText;
         }
@@ -168,7 +177,7 @@ function evaluateExpression(
     logger?: TraceLogger,
     depth: number = 0,
     locals?: Record<string, number | string>,
-    targetCtx?: TargetEvalContext | null
+    scopes?: ScribeScopes
 ): string | number | boolean {
     const cleanExpr = expr.replace(/\/\/.*$/gm, '').trim();
     if (!cleanExpr) return "";
@@ -191,7 +200,7 @@ function evaluateExpression(
         const aliasKey = assignmentMatch[1];
         const rawValue = assignmentMatch[2];
         
-        const resolvedValue = resolveComplexExpression(rawValue, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluateText, targetCtx);
+        const resolvedValue = resolveComplexExpression(rawValue, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluateText, scopes);
         
         let storedValue = (resolvedValue === undefined || resolvedValue === null) ? "" : resolvedValue.toString().trim();
         if (storedValue.startsWith('$')) storedValue = storedValue.substring(1);
@@ -202,11 +211,11 @@ function evaluateExpression(
     }
 
     if (trimmedExpr.includes(':')) {
-        return evaluateConditional(trimmedExpr, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, targetCtx);
+        return evaluateConditional(trimmedExpr, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, scopes);
     }
 
     if (trimmedExpr.startsWith('%')) {
-        return evaluateMacro(trimmedExpr, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth);
+        return evaluateMacro(trimmedExpr, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, scopes);
     }
     
     if (trimmedExpr.match(/^\d+%$/)) {
@@ -219,11 +228,11 @@ function evaluateExpression(
         const randomIndex = Math.floor(Math.random() * choices.length);
         const selected = choices[randomIndex].trim();
         if (logger) logger(`Choice: "${selected}"`, depth);
-        return evaluateExpression(selected, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, locals, targetCtx);
+        return evaluateExpression(selected, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, locals, scopes);
     }
     
     if (trimmedExpr.match(/>>|<<|><|<>/)) {
-        return calculateChance(trimmedExpr, undefined, qualities, defs, aliases, self, resolutionRoll, errors);
+        return calculateChance(trimmedExpr, undefined, qualities, defs, aliases, self, resolutionRoll, errors, scopes);
     }
     
     const rangeMatch = trimmedExpr.match(/^(\d+)\s*~\s*(\d+)$/);
@@ -235,7 +244,7 @@ function evaluateExpression(
         return res;
     }
 
-    return resolveComplexExpression(trimmedExpr, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluateText, targetCtx);
+    return resolveComplexExpression(trimmedExpr, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluateText, scopes);
 }
 
 /**
@@ -261,7 +270,7 @@ function resolveComplexExpression(
     logger: TraceLogger | undefined, 
     depth: number = 0,
     evaluator: ScribeEvaluator,
-    targetCtx?: TargetEvalContext | null
+    scopes?: ScribeScopes
 ): string | number | boolean {
     if(depth < 2 && logger) logger(`Expr: "${expr}"`, depth);
 
@@ -273,7 +282,7 @@ function resolveComplexExpression(
         expandedExpr = expandedExpr.replace(/\$\(([^)]+)\)/g, (match, innerLogic) => {
             // Recursively resolve the logic inside the parentheses
             const resolvedId = resolveComplexExpression(
-                innerLogic, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth + 1, evaluator, targetCtx
+                innerLogic, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth + 1, evaluator, scopes
             );
             // Clean up the result to be a valid ID
             const cleanId = resolvedId.toString().replace(/['"]/g, '').trim();
@@ -286,15 +295,15 @@ function resolveComplexExpression(
     // e.g. `%count[encounters; $. > 0] > 0` or `$strength + %count[buffs]`
     if (expandedExpr.includes('%')) {
         expandedExpr = expandedExpr.replace(/%([a-zA-Z_]+)\[([^\[\]]*)\]/g, (match) => {
-            const result = evaluateMacro(match, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth + 1);
+            const result = evaluateMacro(match, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth + 1, scopes);
             return String(result);
         });
     }
 
     // If expression is a single variable, skip eval wrapping
     const simpleVarPattern = /^((?:\$\.)|[@#\$](?:[a-zA-Z0-9_]+|\{.*?\}|\(.*?\)))(?:\[(.*?)\])?((?:\.[a-zA-Z0-9_]+)*)$/;
-    if (simpleVarPattern.test(expandedExpr.trim())) {
-         const result = resolveVariable(expandedExpr.trim(), qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluator, targetCtx);
+    if (simpleVarPattern.test(expandedExpr.trim()) || SCOPED_REFERENCE.test(expandedExpr.trim())) {
+         const result = resolveVariable(expandedExpr.trim(), qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluator, scopes);
          return result;
     }
 
@@ -317,7 +326,7 @@ function resolveComplexExpression(
         }
         
         const varReplacedExpr = processedExpr.replace(VARIABLE_REGEX, (match) => { 
-                const resolved = resolveVariable(match, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluator, targetCtx);
+                const resolved = resolveVariable(match, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluator, scopes);
                 
                 if (typeof resolved === 'string') {
                     // Pass pure numbers through
@@ -366,46 +375,47 @@ function resolveVariable(
     logger: TraceLogger | undefined, 
     depth: number = 0,
     evaluator?: ScribeEvaluator,
-    targetCtx?: TargetEvalContext | null
+    scopes?: ScribeScopes
 ): string | number {    
     try {
+        const scoped = fullMatch.match(SCOPED_REFERENCE);
         const match = fullMatch.match(/^((?:\$\.)|[@#\$](?:[a-zA-Z0-9_]+|\{.*?\}|\(.*?\)))(?:\[(.*?)\])?((?:\.[a-zA-Z0-9_]+)*)$/);
-        if (!match) return fullMatch;
+        if (!scoped && !match) return fullMatch;
 
-        const [, sigilAndName, levelSpoof, rawPropChain] = match;
-        let propChain: string = rawPropChain || '';
-        let sigil: string, identifier: string;
-        
-        if (sigilAndName === '$.') { 
-            sigil = '$.'; identifier = ''; 
-        } else { 
-            sigil = sigilAndName.charAt(0); 
-            identifier = sigilAndName.slice(1); 
-        } 
+        const [, sigilAndName, levelSpoof, rawPropChain] = match ?? [];
+        let propChain = scoped?.[3] ?? rawPropChain ?? '';
+        const sigil = scoped ? '$$' : sigilAndName === '$.' ? '$.' : sigilAndName[0];
+        let identifier = scoped?.[1] ?? sigilAndName.slice(sigil.length);
         if (identifier.startsWith('{')) {
-            const resolvedId = evaluateText(identifier, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1);
+            const resolvedId = evaluateText(identifier, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1, undefined, scopes);
             identifier = resolvedId.toString().replace(/^['"]|['"]$/g, '').trim();
         } 
         else if (identifier.startsWith('(')) {
             const inner = identifier.slice(1, -1);
-            const resolvedId = evaluateText(inner, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1);
+            const resolvedId = evaluateText(inner, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1, undefined, scopes);
             identifier = resolvedId.toString().replace(/^['"]|['"]$/g, '').trim();
         }
         let qualityId: string | undefined;
         let contextQualities = qualities;
 
-        // $target.* — read the social counterpart's name or qualities. The prop
-        // chain redirects onto their quality state; defs stay world-shared.
-        if (sigil === '$' && identifier === 'target') {
-            if (!targetCtx) return `[Unknown: ${fullMatch}]`;
-            const tProps = propChain.split('.').filter(Boolean);
-            if (tProps.length === 0 || tProps[0] === 'name') return targetCtx.name || '';
-            qualityId = tProps[0];
-            contextQualities = targetCtx.qualities;
-            propChain = tProps.length > 1 ? `.${tProps.slice(1).join('.')}` : '';
+        if (sigil === '$$' && identifier === 'account') {
+            const id = scoped![2];
+            if (!scopes?.account || !Object.hasOwn(scopes.account, id)) return `[Unknown: ${fullMatch}]`;
+            if (!propChain || propChain === '.level') return scopes.account[id];
+            if (propChain === '.name') return defs[id]?.name || id;
+            return `[Unknown: ${fullMatch}]`;
         }
-
-        if (sigil === '$.') qualityId = self?.qid; 
+        if (sigil === '$$' && identifier === 'world') {
+            qualityId = scoped![2];
+            contextQualities = scopes?.world ?? {};
+        } else if ((sigil === '$' || sigil === '$$') && identifier === 'target') {
+            if (!scopes?.target) return `[Unknown: ${fullMatch}]`;
+            const [member, ...properties] = scoped ? [scoped[2]] : propChain.split('.').filter(Boolean);
+            if (!member || member === 'name') return scopes.target.name || '';
+            qualityId = member;
+            contextQualities = scopes.target.qualities;
+            if (!scoped) propChain = properties.length ? `.${properties.join('.')}` : '';
+        } else if (sigil === '$.') qualityId = self?.qid;
         else if (sigil === '@') {
             const aliasValue = aliases[identifier];
             
@@ -418,17 +428,20 @@ function resolveVariable(
             qualityId = aliasValue;
         }
         else if (sigil === '$') qualityId = identifier;
-        else if (sigil === '#') qualityId = identifier;
+        else if (sigil === '#') {
+            qualityId = identifier;
+            if (scopes?.world && Object.hasOwn(scopes.world, identifier)) contextQualities = scopes.world;
+        }
         
         if (!qualityId) return `[Unknown: ${fullMatch}]`;
         
-        let definition = defs[qualityId];
+        const definition = sigil === '$$' && identifier === 'world' ? defs[`world.${qualityId}`] ?? defs[qualityId] : defs[qualityId];
         let state: QualityState | undefined;
 
         if (sigil === '$.' && self) state = self.state;
         else {
             state = contextQualities[qualityId];
-            if (!state && self?.qid === qualityId) state = self.state;
+            if (!state && contextQualities === qualities && self?.qid === qualityId) state = self.state;
         }
         
         if (!state) {
@@ -439,7 +452,7 @@ function resolveVariable(
         }
         if (levelSpoof) {
             if(logger) logger(`Expr: "${levelSpoof}"`, depth);
-            const spoofedValRaw = evaluateExpression(levelSpoof, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, undefined, targetCtx);
+            const spoofedValRaw = evaluateExpression(levelSpoof, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, undefined, scopes);
             const spoofedVal = Number(spoofedValRaw);
             
             if (!isNaN(spoofedVal)) {
@@ -520,7 +533,7 @@ function resolveVariable(
                     aliases,
                     errors,
                     logger,
-                    depth + 1
+                    depth + 1, undefined, scopes
                 );
             }
         }
@@ -550,7 +563,7 @@ function evaluateConditional(
     errors?: string[],
     logger?: TraceLogger,
     depth: number = 0,
-    targetCtx?: TargetEvalContext | null
+    scopes?: ScribeScopes
 ): string {
 
     const branches = splitByPipe(expr);
@@ -562,7 +575,7 @@ function evaluateConditional(
             // This is an "If" or "Else If" branch
             const conditionStr = branch.substring(0, colonIndex).trim();
             
-            const isMet = evaluateCondition(conditionStr, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx);
+            const isMet = evaluateCondition(conditionStr, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes);
             
             if (isMet) {
                 if (logger) logger(`Condition [${conditionStr}] TRUE`, depth, 'SUCCESS');
@@ -573,7 +586,7 @@ function evaluateConditional(
                 // Clean up quotes and .trim() again to prevent indentation bugs
                 const cleanedResult = resultStr.replace(/^['"]|['"]$/g, '').trim();
                 
-                return evaluateText(cleanedResult, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1, undefined, targetCtx);
+                return evaluateText(cleanedResult, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1, undefined, scopes);
             }
             // If condition is NOT met, the loop continues to the next branch (|)
         } else {
@@ -583,7 +596,7 @@ function evaluateConditional(
             // Clean up quotes and .trim() again to prevent indentation bugs
             const cleanedResult = branch.trim().replace(/^['"]|['"]$/g, '').trim();
             
-            return evaluateText(cleanedResult, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1, undefined, targetCtx);
+            return evaluateText(cleanedResult, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1, undefined, scopes);
         }
     }
     
@@ -632,7 +645,8 @@ function evaluateMacro(
     resolutionRoll: number,
     errors?: string[],
     logger?: TraceLogger,
-    depth: number = 0
+    depth: number = 0,
+    scopes?: ScribeScopes
 ): string | number | boolean {
     const match = macroString.match(/^%([a-zA-Z_]+)\[(.*?)\]$/);
     if (!match) return `[Invalid Macro: ${macroString}]`;
@@ -647,7 +661,7 @@ function evaluateMacro(
         if (rawOptStr) optArgs = rawOptStr.split(',').map(s => s.trim());
     }
 
-    const evalArg = (s: string) => evaluateExpression(s, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth + 1);
+    const evalArg = (s: string) => evaluateExpression(s, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth + 1, undefined, scopes);
     
     switch (command.toLowerCase()) {
         case "random": {
@@ -662,18 +676,18 @@ function evaluateMacro(
             const selected = choices[Math.floor(Math.random() * choices.length)];
             return evalArg(selected);
         }
-        case "chance": return calculateChance(mainArg, rawOptStr, qualities, defs, aliases, self, resolutionRoll, errors);
+        case "chance": return calculateChance(mainArg, rawOptStr, qualities, defs, aliases, self, resolutionRoll, errors, scopes);
         case "pick": {
             const countExpr = optArgs[0] || "1";
-            const count = Math.max(1, parseInt(evaluateText(`{${countExpr}}`, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth) as string) || 1);
-            const candidates = getCandidateIds(mainArg, optArgs[1], qualities, defs, resolutionRoll, aliases, errors, logger, depth);
+            const count = Math.max(1, parseInt(evaluateText(`{${countExpr}}`, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, undefined, scopes) as string) || 1);
+            const candidates = getCandidateIds(mainArg, optArgs[1], qualities, defs, resolutionRoll, aliases, errors, logger, depth, scopes);
             if (candidates.length === 0) return "nothing";
             const result = candidates.sort(() => 0.5 - Math.random()).slice(0, count).join(', ');
             if (logger) logger(`Picked: [${result}]`, depth);
             return result;
         }
         case "roll": {
-            const candidates = getCandidateIds(mainArg, optArgs[0], qualities, defs, resolutionRoll, aliases, errors, logger, depth);
+            const candidates = getCandidateIds(mainArg, optArgs[0], qualities, defs, resolutionRoll, aliases, errors, logger, depth, scopes);
             const pool: string[] = [];
             candidates.forEach(qid => {
                 const q = qualities[qid];
@@ -690,16 +704,16 @@ function evaluateMacro(
         case "list": {
             const sepArg = optArgs[0]?.toLowerCase() || 'comma';
             const separator = SEPARATORS[sepArg] || optArgs[0] || ', ';
-            const candidates = getCandidateIds(mainArg, optArgs[1] || '>0', qualities, defs, resolutionRoll, aliases, errors, logger, depth);
+            const candidates = getCandidateIds(mainArg, optArgs[1] || '>0', qualities, defs, resolutionRoll, aliases, errors, logger, depth, scopes);
             const names = candidates.map(qid => {
                 const def = defs[qid];
-                return evaluateText(def.name || qid, qualities, defs, { qid, state: qualities[qid] }, resolutionRoll, aliases, errors, logger, depth + 1);
+                return evaluateText(def.name || qid, qualities, defs, { qid, state: qualities[qid] }, resolutionRoll, aliases, errors, logger, depth + 1, undefined, scopes);
             });
             if (names.length === 0) return "nothing";
             return names.join(separator);
         }
         case "count": {
-            const candidates = getCandidateIds(mainArg, optArgs[0], qualities, defs, resolutionRoll, aliases, errors, logger, depth);
+            const candidates = getCandidateIds(mainArg, optArgs[0], qualities, defs, resolutionRoll, aliases, errors, logger, depth, scopes);
             return candidates.length;
         }
         case "schedule": case "reset": case "update": case "cancel": case "all": return macroString; 
@@ -723,26 +737,26 @@ export function evaluateCondition(
     errors?: string[],
     logger?: TraceLogger,      
     depth: number = 0,
-    targetCtx?: TargetEvalContext | null
+    scopes?: ScribeScopes
 ): boolean {
     if (!expression) return true;
     const trimExpr = expression.trim();
     try {
         const orParts = splitTopLevelBoolean(trimExpr, '||');
-        if (orParts) return orParts.some(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx));
+        if (orParts) return orParts.some(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes));
 
         const andParts = splitTopLevelBoolean(trimExpr, '&&');
-        if (andParts) return andParts.every(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx));
+        if (andParts) return andParts.every(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes));
 
         const unwrapped = unwrapOuterParentheses(trimExpr);
-        if (unwrapped !== null) return evaluateCondition(unwrapped, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx);
+        if (unwrapped !== null) return evaluateCondition(unwrapped, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes);
 
-        if (trimExpr.startsWith('!')) return !evaluateCondition(trimExpr.slice(1), qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, targetCtx);
+        if (trimExpr.startsWith('!')) return !evaluateCondition(trimExpr.slice(1), qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes);
 
         const opData = findBinaryOperator(trimExpr);
         
         if (!opData) {
-            const val = resolveComplexExpression(trimExpr, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluateText, targetCtx);
+            const val = resolveComplexExpression(trimExpr, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluateText, scopes);
             return val === 'true' || val === true || Number(val) > 0;
         }
         
@@ -751,8 +765,10 @@ export function evaluateCondition(
         let leftRaw = trimExpr.substring(0, index).trim();
         if (leftRaw === '' && self) leftRaw = '$.';
 
-        const leftVal = resolveComplexExpression(leftRaw, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluateText, targetCtx);
-        const rightVal = resolveComplexExpression(trimExpr.substring(index + operator.length).trim(), qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluateText, targetCtx);
+        const leftVal = resolveComplexExpression(leftRaw, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluateText, scopes);
+        const rightVal = resolveComplexExpression(trimExpr.substring(index + operator.length).trim(), qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, evaluateText, scopes);
+        if ([leftVal, rightVal].some(value => typeof value === 'string' && value.includes('[Unknown: $$'))) return false;
+
 
         if (operator === '==' || operator === '=' || operator === '!=') {
             const cleanLeft = String(leftVal).replace(/^['"]|['"]$/g, '').trim();
@@ -856,11 +872,12 @@ function getCandidateIds(
     aliases: Record<string, string>,
     errors?: string[],
     logger?: TraceLogger,
-    depth: number = 0
+    depth: number = 0,
+    scopes?: ScribeScopes
 ): string[] {
     const targetCat = evaluateText(
         rawCategoryArg.startsWith('{') ? rawCategoryArg : `{${rawCategoryArg}}`, 
-        qualities, defs, null, resolutionRoll, aliases, errors, logger, depth
+        qualities, defs, null, resolutionRoll, aliases, errors, logger, depth, undefined, scopes
     ).trim().toLowerCase();
 
     let candidates = Object.values(defs)
@@ -878,7 +895,7 @@ function getCandidateIds(
             if (filterStr === '>0' || filterStr === 'has' || filterStr === 'owned') {
                 return 'level' in state ? state.level > 0 : false;
             }
-            return evaluateCondition(filterStr, qualities, defs, { qid, state }, resolutionRoll, aliases, errors);
+            return evaluateCondition(filterStr, qualities, defs, { qid, state }, resolutionRoll, aliases, errors, logger, depth, scopes);
         });
     }
     return candidates;
@@ -898,15 +915,16 @@ export function calculateChance(
     aliases: Record<string, string>,
     self: { qid: string, state: QualityState } | null,
     resolutionRoll: number,
-    errors?: string[]
+    errors?: string[],
+    scopes?: ScribeScopes
 ): number {
     if (!skillCheckExpr) return 0;
     const skillCheckMatch = skillCheckExpr.match(/^\s*(.*?)\s*(>>|<<|><|<>|==|!=)\s*(.*)\s*$/);
     if (!skillCheckMatch) return 0;
 
     const [, skillPart, operator, targetPart] = skillCheckMatch;
-    const skillLevel = Number(evaluateExpression(skillPart, qualities, defs, aliases, self, resolutionRoll, errors));
-    const target = Number(evaluateExpression(targetPart, qualities, defs, aliases, self, resolutionRoll, errors));
+    const skillLevel = Number(evaluateExpression(skillPart, qualities, defs, aliases, self, resolutionRoll, errors, undefined, 0, undefined, scopes));
+    const target = Number(evaluateExpression(targetPart, qualities, defs, aliases, self, resolutionRoll, errors, undefined, 0, undefined, scopes));
 
     let margin = target, minCap = 0, maxCap = 100, pivot = 60;
     
@@ -917,7 +935,7 @@ export function calculateChance(
             const namedArgMatch = arg.match(/^([a-zA-Z]+):\s*(.*)$/);
             if (namedArgMatch) {
                 const [, key, valueStr] = namedArgMatch;
-                const value = Number(evaluateExpression(valueStr, qualities, defs, aliases, self, resolutionRoll, errors));
+                const value = Number(evaluateExpression(valueStr, qualities, defs, aliases, self, resolutionRoll, errors, undefined, 0, undefined, scopes));
                 if (!isNaN(value)) {
                     if (key === 'margin') margin = value;
                     else if (key === 'min') minCap = value;
@@ -970,20 +988,21 @@ export function calculateChance(
 export function getChallengeDetails(
     challengeString: string | undefined,
     qualities: PlayerQualities,
-    defs: Record<string, QualityDefinition>
+    defs: Record<string, QualityDefinition>,
+    scopes?: ScribeScopes
 ): { chance: number | null, text: string } {
     if (!challengeString) return { chance: null, text: '' };
-    const chanceStr = evaluateText(`{${challengeString}}`, qualities, defs, null, 0, {});
+    const chanceStr = evaluateText(`{${challengeString}}`, qualities, defs, null, 0, {}, undefined, undefined, 0, undefined, scopes);
     const chance = parseInt(chanceStr, 10);
     if (isNaN(chance)) return { chance: null, text: '' };
 
     let text = "Challenge";
-    const match = challengeString.match(/\$([a-zA-Z0-9_]+)/);
+    const match = challengeString.match(/\$(?:\$[a-zA-Z_][\w]*\.)?([a-zA-Z0-9_]+)/);
     if (match) {
         const qid = match[1];
         text = defs[qid]?.name || qid;
         if (text.includes('{') || text.includes('$')) {
-             text = evaluateText(text, qualities, defs, null, 0, {});
+             text = evaluateText(text, qualities, defs, null, 0, {}, undefined, undefined, 0, undefined, scopes);
         }
     }
     return { chance: Math.max(0, Math.min(100, chance)), text: `Test: ${text}` };

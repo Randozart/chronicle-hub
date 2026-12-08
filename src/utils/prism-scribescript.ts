@@ -1,7 +1,7 @@
 import { Grammar } from 'prismjs';
 const NESTED_BRACE_PATTERN = /\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/;
 const standardTokens = {
-    'variable': { pattern: /\$[a-zA-Z0-9_]+/, alias: 'variable' },
+    'variable': { pattern: /\$\$[a-zA-Z_][\w]*\.[\w.]+|\$[a-zA-Z0-9_]+/, alias: 'variable' },
     'property-access': { pattern: /\.[a-zA-Z0-9_]+/, alias: 'attr-name' },
     'self-ref': { pattern: /\$\./, alias: 'keyword' },
     'alias-ref': { pattern: /@[a-zA-Z0-9_]+/, alias: 'builtin' },

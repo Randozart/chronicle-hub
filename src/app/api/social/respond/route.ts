@@ -1,3 +1,4 @@
+import { withAccountState } from '@/engine/endingHistory';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest) {
         }
 
         // Accept: apply the outcome's effects in the target's context.
-        const gameData = await getContent(storyId);
+        const gameData = await withAccountState(await getContent(storyId), storyId, isGuest ? undefined : character.userId);
         const worldState = await getWorldState(storyId);
         const mergedQualities = { ...gameData.qualities, ...(character.dynamicQualities || {}) };
         const mergedConfig = { ...gameData, qualities: mergedQualities };

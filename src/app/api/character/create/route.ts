@@ -1,3 +1,4 @@
+import { getWorldState } from '@/engine/worldService';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth/next';
 import { getOrCreateCharacter, buildInitialCharacterState, resolveCharacterName } from '@/engine/characterService';
@@ -67,7 +68,7 @@ export async function POST(request: NextRequest) {
 
         // Same provisioning pipeline as registered characters: choices,
         // static defaults, expression rules, deck charges, action seed.
-        const provisioned = buildInitialCharacterState(gameData, choices);
+        const provisioned = buildInitialCharacterState({ ...gameData, worldState: await getWorldState(storyId) }, choices);
         const resolvedName = resolveCharacterName(gameData, choices, provisioned.initialQualities);
 
         const guestCharacter: CharacterDocument = {

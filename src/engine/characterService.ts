@@ -1,15 +1,16 @@
 // src/engine/characterService.ts
 import { processAutoEquip } from './resolutionService'; 
 import clientPromise from '@/engine/database';
-import { PlayerQualities, CharacterDocument, WorldConfig, QualityType, PendingEvent, LivingEvent, SocialEvent, QualityChangeInfo } from '@/engine/models';
+import { PlayerQualities, CharacterDocument, EndingAwards, WorldConfig, QualityType, PendingEvent, LivingEvent, SocialEvent, QualityChangeInfo } from '@/engine/models';
 import { getWorldConfig, getSettings, getWorldState } from '@/engine/worldService';
+import { withAccountState } from './endingHistory';
 import { GameEngine } from './gameEngine';
 import { v4 as uuidv4 } from 'uuid';
 
 const DB_NAME = process.env.MONGODB_DB_NAME || 'chronicle-hub-db';
 const COLLECTION_NAME = 'characters';
 
-export const checkLivingStories = async (character: CharacterDocument): Promise<CharacterDocument> => {
+export const checkLivingStories = async (character: CharacterDocument, accountState?: EndingAwards): Promise<CharacterDocument> => {
     if (!character.pendingEvents || character.pendingEvents.length === 0) return character;
 
     const now = new Date();
@@ -28,6 +29,7 @@ export const checkLivingStories = async (character: CharacterDocument): Promise<
     // %new dynamic qualities exactly like the resolve pipeline does.
     const mergedConfig: WorldConfig = {
         ...gameData,
+        accountState,
         qualities: { ...gameData.qualities, ...(character.dynamicQualities || {}) }
     };
 
@@ -424,7 +426,9 @@ export const getOrCreateCharacter = async (
     const client = await clientPromise;
     const db = client.db(DB_NAME);
     const collection = db.collection<CharacterDocument>(COLLECTION_NAME);
-    const worldContent = await getWorldConfig(storyId);
+    const worldContent = await withAccountState(
+        { ...await getWorldConfig(storyId), worldState: await getWorldState(storyId) }, storyId, userId,
+    );
 
     const { initialQualities, initialDeckCharges, initialLastDeckUpdate } = buildInitialCharacterState(worldContent, choices);
 
@@ -486,9 +490,8 @@ export const getOrCreateCharacter = async (
     return newCharacter;
 };
 
-export const saveCharacterState = async (character: CharacterDocument): Promise<boolean> => {
+export const saveCharacterState = async (character: CharacterDocument, completing = false): Promise<boolean> => {
     const { userId, storyId, characterId, ...data } = character;
-    void storyId;
     if (!characterId) return false;
     const client = await clientPromise;
     const db = client.db(DB_NAME);
@@ -497,11 +500,13 @@ export const saveCharacterState = async (character: CharacterDocument): Promise<
     delete data.drawVersion;
     delete data.lastDrawRequestId;
     delete data.lastDrawAutoPlayedCardId;
-    await db.collection(COLLECTION_NAME).updateOne(
-        { characterId, userId }, 
+    // A finish is immutable, including when a stale request saves after it.
+    if (!completing) delete data.ended;
+    const result = await db.collection(COLLECTION_NAME).updateOne(
+        { characterId, userId, storyId, ended: !completing && character.ended ? { $type: 'object' } : null },
         { $set: data }
     );
-    return true;
+    return result.matchedCount > 0;
 };
 
 /**
@@ -514,15 +519,17 @@ export const saveCharacterStateIfUnchanged = async (
     expectedDrawVersion?: number,
 ): Promise<boolean> => {
     const { userId, storyId, characterId, ...data } = character;
-    void storyId;
     if (!characterId) return false;
     delete data.drawVersion;
+    delete data.ended;
 
     const filter: {
         characterId: string;
         userId: string;
+        storyId: string;
+        ended: null;
         drawVersion?: number | { $exists: boolean };
-    } = { characterId, userId };
+    } = { characterId, userId, storyId, ended: null };
     filter.drawVersion = expectedDrawVersion === undefined
         ? { $exists: false }
         : expectedDrawVersion;

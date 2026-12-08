@@ -143,13 +143,14 @@ export function highlightScribeScript(
                 html += `<span class="ss-dynamic-marker">$</span>`;
                 continue;
             }
-            let varName = char;
+            const scoped = char === '$' && code[i + 1] === '$';
+            let varName = scoped ? char + code[++i] : char;
             while(i+1 < code.length && /[a-zA-Z0-9_.]/.test(code[i+1])) {
                 varName += code[++i];
             }
             let typeClass = 'ss-var-local';
             if (char === '@') typeClass = 'ss-var-alias';
-            if (char === '#') typeClass = 'ss-var-world';
+            if (char === '#' || scoped) typeClass = 'ss-var-world';
             html += `<span class="${typeClass}">${varName}</span>`;
         }
         else if (isLogicContext && char === '%') {

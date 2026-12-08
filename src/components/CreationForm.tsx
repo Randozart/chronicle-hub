@@ -5,6 +5,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { ImageDefinition, CharCreateRule, QualityType, PlayerQualities, QualityDefinition, WorldSettings } from '@/engine/models';
 import GameImage from '@/components/GameImage';
+import type { ScribeScopes } from '@/engine/scribescript/scopes';
 import { evaluateText, evaluateCondition } from '@/engine/textProcessor';
 
 interface CreationFormProps { 
@@ -14,9 +15,10 @@ interface CreationFormProps {
     imageLibrary: Record<string, ImageDefinition>;
     allowScribeScript: boolean;
     settings: WorldSettings;
+    scopes?: ScribeScopes;
 }
 
-export default function CreationForm({ storyId, rules, qualityDefs, imageLibrary, allowScribeScript, settings }: CreationFormProps) {
+export default function CreationForm({ storyId, rules, qualityDefs, imageLibrary, allowScribeScript, settings, scopes }: CreationFormProps) {
     const [isMounted, setIsMounted] = useState(false);
     useEffect(() => setIsMounted(true), []);
 
@@ -99,7 +101,7 @@ export default function CreationForm({ storyId, rules, qualityDefs, imageLibrary
                     try {
                         const trimmed = ruleObj.rule.trim();
                         const expr = (trimmed.startsWith('{') && trimmed.endsWith('}')) ? trimmed : `{${trimmed}}`;
-                        result = evaluateText(expr, mockQualities, allDefinitions, null, 0, {});
+                        result = evaluateText(expr, mockQualities, allDefinitions, null, 0, {}, undefined, undefined, 0, undefined, scopes);
                     } catch (e) { }
                 }
                 
@@ -116,7 +118,7 @@ export default function CreationForm({ storyId, rules, qualityDefs, imageLibrary
         });
         
         return { derived, mockQualities };
-    }, [choices, rules, sortedKeys, allDefinitions]);
+    }, [choices, rules, sortedKeys, allDefinitions, scopes]);
 
     const derivedValues = calculatedState.derived;
     const applyTransform = (val: string, transform?: string) => {
@@ -202,7 +204,7 @@ export default function CreationForm({ storyId, rules, qualityDefs, imageLibrary
     const isVisible = (rule: CharCreateRule) => {
         if (!rule.visible) return false;
         if (!rule.visible_if) return true;
-        return evaluateCondition(rule.visible_if, calculatedState.mockQualities, allDefinitions, null, 0);
+        return evaluateCondition(rule.visible_if, calculatedState.mockQualities, allDefinitions, null, 0, {}, undefined, undefined, 0, scopes);
     };
     const renderChoiceGrid = (ruleObj: CharCreateRule, qid: string) => {
         const options = ruleObj.rule.split('|').map(opt => {

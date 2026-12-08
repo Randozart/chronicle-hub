@@ -1,3 +1,4 @@
+import { withAccountState } from '@/engine/endingHistory';
 import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { redirect } from 'next/navigation';
@@ -30,7 +31,7 @@ export default async function PlayPage({ params, searchParams }: Props) {
     const isPlaytest = resolvedSearchParams.playtest === 'true'; 
     const storyId = resolvedParams.storyId;
     
-    const gameData = await getContent(storyId, isPlaytest);
+    const gameData = await withAccountState(await getContent(storyId, isPlaytest), storyId, userId);
     if (!gameData) return <div>Story not found.</div>;
 
     const allContent = await getStorylets(storyId, isPlaytest, isPlaytest);
@@ -60,7 +61,7 @@ export default async function PlayPage({ params, searchParams }: Props) {
 
     if (character) {
         character = regenerateAllDecks(character, gameData);
-        character = await checkLivingStories(character);
+        character = await checkLivingStories(character, gameData.accountState);
 
         const locDef = gameData.locations[character.currentLocationId];
         initialLocation = locDef || null;
@@ -158,6 +159,7 @@ export default async function PlayPage({ params, searchParams }: Props) {
             categories={serialize(gameData.categories || {})}
             markets={serialize(gameData.markets)}
             worldState={serialize(worldState)}
+            accountState={gameData.accountState && serialize(gameData.accountState)}
             instruments={serialize(gameData.instruments)}
             musicTracks={serialize(gameData.music)}
             
