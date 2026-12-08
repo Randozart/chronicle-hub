@@ -120,6 +120,9 @@ export async function POST(request: NextRequest) {
         if (!engine.evaluateCondition(option.visible_if)) {
              return NextResponse.json({ error: 'Option is not available.' }, { status: 403 });
         }
+        if (!engine.evaluateCondition(option.unlock_if)) {
+            return NextResponse.json({ error: 'This choice is locked.' }, { status: 403 });
+        }
 
         // --- Social action validation (before any action cost is spent) ---
         let targetDoc: CharacterDocument | null = null;
