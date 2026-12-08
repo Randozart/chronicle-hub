@@ -41,6 +41,28 @@
         padding-bottom: calc(7rem + env(safe-area-inset-bottom)) !important;
     }
 
+    /* Keep result text in a scroll area above the fixed sheet and score controls. */
+    .theme-wrapper:has(> .layout-grid-nexus .storylet-container > .continue-button) {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        height: 100dvh;
+        min-height: 0 !important;
+    }
+
+    .layout-grid-nexus:has(.storylet-container > .continue-button) {
+        flex: 1;
+        min-height: 0;
+        box-sizing: border-box;
+        padding-bottom: calc(7rem + env(safe-area-inset-bottom));
+    }
+
+    .layout-grid-nexus:has(.storylet-container > .continue-button) > .content-area {
+        overflow-y: auto !important;
+        overscroll-behavior-y: contain;
+        padding-bottom: 0 !important;
+    }
+
     .layout-grid-nexus > .sidebar-panel.mobile-visible {
         overflow: hidden !important;
         z-index: 2000 !important;
