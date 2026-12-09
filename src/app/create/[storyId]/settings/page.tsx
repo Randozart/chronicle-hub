@@ -13,6 +13,7 @@ import SettingsGameSystem from './components/SettingsGameSystem';
 import SettingsAudio from './components/SettingsAudio';
 import DataManagement from './components/DataManagement';
 import CollaboratorManager from './components/CollaboratorManager';
+import PreviewLinkSettings from './components/PreviewLinkSettings';
 import SmartArea from '@/components/admin/SmartArea';
 import MissingEntityAlert from '@/components/admin/MissingEntityAlert';
 
@@ -319,6 +320,7 @@ export default function SettingsAdmin({ params }: { params: Promise<{ storyId: s
             <SettingsSection title="Data & Team" color="#555" forceState={expandAll}>
                 <DataManagement storyId={storyId} />
                 <CollaboratorManager storyId={storyId} />
+                <PreviewLinkSettings key={storyId} storyId={storyId} />
             </SettingsSection>
 
             <CommandCenter 

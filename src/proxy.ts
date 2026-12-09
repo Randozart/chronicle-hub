@@ -1,6 +1,7 @@
 import { getToken } from 'next-auth/jwt';
 import { NextRequest, NextResponse } from 'next/server';
 import { getWorldRequestScope } from '@/engine/privateWorldRequest';
+import { canPreviewEvent, isPreviewPlayerRequest, isPreviewToken, previewCookieName, previewDigest, type WorldPreview } from '@/engine/worldPreview';
 
 
 export async function proxy(req: NextRequest) {
@@ -19,10 +20,40 @@ export async function proxy(req: NextRequest) {
         const db = client.db(process.env.MONGODB_DB_NAME || 'chronicle-hub-db');
         const protectedWorlds = await db.collection('worlds').find(
             { worldId: { $in: scope.worldIds }, ownerOnlyPlaytest: true },
-            { projection: { ownerId: 1 } },
+            { projection: { ownerId: 1, worldId: 1, published: 1, 'settings.publicationStatus': 1 } },
         ).toArray();
         if (protectedWorlds.length) {
             const allowed = protectedWorlds.every(world => world.ownerId != null && token?.id === String(world.ownerId));
+            const [world] = protectedWorlds;
+            const preview = req.nextUrl.searchParams.get('preview');
+            const redeem = scope.page && req.method === 'GET'
+                && pathname === `/play/${encodeURIComponent(world.worldId)}`
+                && req.nextUrl.searchParams.getAll('preview').length === 1;
+            if (scope.worldIds.length === 1 && world.ownerId != null && world.published === false
+                && world.settings?.publicationStatus === 'private' && (redeem || (!allowed && isPreviewPlayerRequest(req)))) {
+                const cookie = previewCookieName(world.worldId);
+                const credential = redeem ? preview : req.cookies.get(cookie)?.value;
+                if (isPreviewToken(credential)) {
+                    const grant = await db.collection<WorldPreview>('worldPreviews').findOne({
+                        _id: world.worldId, worldRecordId: String(world._id), ownerId: String(world.ownerId), digest: previewDigest(credential),
+                        expiresAt: { $gt: new Date() },
+                    });
+                    if (grant && await canPreviewEvent(req, world.worldId)) {
+                        const response = redeem ? NextResponse.redirect(new URL(pathname, req.url)) : NextResponse.next();
+                        if (redeem) response.cookies.set(cookie, credential, {
+                            httpOnly: true,
+                            secure: req.nextUrl.protocol === 'https:' || process.env.NEXTAUTH_URL?.startsWith('https://'),
+                            sameSite: 'lax', path: '/', expires: grant.expiresAt,
+                        });
+                        response.headers.set('Cache-Control', 'private, no-store');
+                        response.headers.set('Referrer-Policy', 'no-referrer');
+                        return response;
+                    }
+                }
+                if (redeem && !allowed) return new NextResponse('This preview link is invalid or has expired.', {
+                    status: 404, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' },
+                });
+            }
             if (!allowed && scope.page && !token) {
                 const login = new URL('/login', req.url);
                 login.searchParams.set('callbackUrl', req.nextUrl.pathname + req.nextUrl.search);
