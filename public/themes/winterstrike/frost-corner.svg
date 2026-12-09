@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 110">
+  <title>Winterstrike frost corner</title>
+  <g fill="#b9e8ef">
+    <path d="M0 0h160l-27 4-24 1-19 6-24 1-25 10-19 13L9 63 0 110Z" opacity=".14"/>
+    <path d="M0 0h94L70 7 46 8 34 21 21 31 12 51 9 67 0 89Z" opacity=".2"/>
+    <path d="M4 4 46 4 23 10 16 28 8 34ZM18 26l11-12 12 2-14 8-8 12Z" opacity=".27"/>
+  </g>
+  <g fill="none" stroke="#dcf8fa" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 67 13 40 27 23 52 12 84 7 126 2M8 31l9-10 15-5 9-9M22 30l16-7 11 2 15-5 22-4M7 56l10-8 10-13 12-8M47 13l16-2 10 3 19-4 18 2" stroke-width="1.5" opacity=".8"/>
+    <path d="M14 41l3-14 8-8m-8 20 9-4m0-12 8-10 18-3m0 3 11-7m1 14 6 3 9-2m4-15 18-3M5 74l4-13 11-13m66-32 19 1 11-4 14 1" stroke-width=".75" opacity=".7"/>
+    <path d="M9 49l8-5m3-12 3-9m14-4 6 1m16 2 8-3m10-6 10-1m27-6 11 1" stroke-width=".65"/>
+  </g>
+</svg>

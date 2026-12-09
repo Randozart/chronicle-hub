@@ -7,7 +7,16 @@ import StoryletStylePreview from '@/components/admin/StoryletStylePreview';
 import SmartArea from '@/components/admin/SmartArea';
 
 
-type ThemeOverride = { condition: string; theme: string; };
+const THEME_STATES: Record<string, { target: string; label: string; example: string }[]> = {
+    masquerade: [{ target: 'masquerade|darkness-state:on', label: 'Darkness', example: '$darkness > 50' }],
+    delver: [{ target: 'delver|in-dungeon:on', label: 'Dungeon Mode', example: '$in_dungeon >= 1' }],
+    winterstrike: [
+        { target: 'winterstrike|frost:deep', label: 'Hard rime', example: '$ice >= 25' },
+        { target: 'winterstrike|frost:rime', label: 'Frosted edges', example: '$ice >= 11' },
+        { target: 'winterstrike|frost:trace', label: 'Light dusting', example: '$ice >= 5' },
+    ],
+};
+
 
 interface Props {
     settings: WorldSettings;
@@ -21,14 +30,15 @@ export default function SettingsVisuals({ settings, onChange, storyId }: Props) 
     const handleChange = (field: keyof WorldSettings, val: any) => {
         onChange(field, val);
 
-        if (field === 'visualTheme') {
-            const newTarget = THEME_TARGETS[val as string];
-            if (newTarget && settings.themeOverrides && settings.themeOverrides.length > 0) {
-                const currentCondition = settings.themeOverrides[0].condition;
-                onUpdate({ 
-                    themeOverrides: [{ condition: currentCondition, theme: newTarget }] 
-                });
-            }
+        if (field === 'visualTheme' && val !== settings.visualTheme) {
+            const previous = THEME_STATES[settings.visualTheme || ''] || [];
+            const next = THEME_STATES[val] || [];
+            const rules = settings.themeOverrides || [];
+            const kept = rules.filter(rule => !previous.some(state => state.target === rule.theme));
+            const condition = previous.length === 1 && next.length === 1
+                ? rules.find(rule => rule.theme === previous[0].target)?.condition : undefined;
+            if (condition) onChange('themeOverrides', [...kept, { condition, theme: next[0].target }]);
+            else if (kept.length !== rules.length) onChange('themeOverrides', kept);
         }
     };
 
@@ -41,37 +51,29 @@ export default function SettingsVisuals({ settings, onChange, storyId }: Props) 
         settings.componentConfig?.storyletListStyle === 'polaroid' || 
         settings.componentConfig?.handStyle === 'polaroid';
     const layoutDescriptions: Record<string, string> = {
-        nexus: "Classic two-column layout. Sidebar on the left, text content on the right. Defaults to a broad layout, but can alternatively be set to a narrow layout style.",
-        london: "Two-column layout like Classic, but with a large location banner at the top of the page.",
-        cinematic: "Full-width cinematic banner at the top of the page, with the sidebar and content beneath it.",
+        nexus: "Sidebar on the left and a reading pane on the right. The reading pane can be centered.",
+        london: "A location banner scrolls with the page above the sidebar and story.",
+        cinematic: "A full-width banner stays above the sidebar and scrolling story.",
         elysium: "An immersive layout with a full-screen background image. Parallax can be enabled on the image to make it reactive to mouse position.",
         tabletop: "A multi-column layout where the middle section is reserved for the location image. Parallax can be enabled on the image to make it reactive to mouse position."
     };
 
     const [qualityDefs, setQualityDefs] = useState<QualityDefinition[]>([]);
 
-    const THEME_TARGETS: Record<string, string> = {
-        'masquerade': 'masquerade|darkness-state:on',
-        'delver': 'delver|in-dungeon:on' 
-    };
+    const themeStates = THEME_STATES[settings.visualTheme || ''] || [];
+    const themeOverrides = settings.themeOverrides || [];
 
-    const onUpdate = (updates: Partial<WorldSettings>) => {
-        Object.entries(updates).forEach(([key, val]) => {
-            onChange(key, val);
+    const updateThemeStates = (conditions: Record<string, string | undefined>) => {
+        const otherRules = themeOverrides.filter(rule => !themeStates.some(state => state.target === rule.theme));
+        const activeRules = themeStates.flatMap(state => {
+            const condition = conditions[state.target];
+            return condition?.trim() ? [{ theme: state.target, condition }] : [];
         });
+        onChange('themeOverrides', [...activeRules, ...otherRules]);
     };
 
-    const isDynamicTheme = !!THEME_TARGETS[settings.visualTheme || ''];
-    const currentCondition = settings.themeOverrides?.[0]?.condition || "";
-
-    const handleConditionChange = (val: string) => {
-        const target = THEME_TARGETS[settings.visualTheme || ''] || "";
-        
-        if (!val.trim()) {
-            onUpdate({ themeOverrides: [] });
-        } else {
-            onUpdate({ themeOverrides: [{ condition: val, theme: target }] });
-        }
+    const changeThemeCondition = (target: string, value: string) => {
+        updateThemeStates({ ...Object.fromEntries(themeOverrides.map(rule => [rule.theme, rule.condition])), [target]: value });
     };
 
     useEffect(() => {
@@ -104,11 +106,11 @@ export default function SettingsVisuals({ settings, onChange, storyId }: Props) 
                         <label className="form-label">Layout Style</label>
                         <p className="special-desc">Defines structural layout</p>
                         <select value={settings.layoutStyle} onChange={e => handleChange('layoutStyle', e.target.value as any)} className="form-select">
-                            <option value="nexus">Classic</option>
-                            <option value="london">Cinematic</option>
-                            <option value="cinematic">Cinematic Banner</option>
-                            <option value="elysium">Immersive</option>
-                            <option value="tabletop">Tabletop</option>
+                            <option value="nexus">Reading Pane</option>
+                            <option value="london">Scrolling Banner</option>
+                            <option value="cinematic">Fixed Banner</option>
+                            <option value="elysium">Full-Screen Backdrop</option>
+                            <option value="tabletop">Illustration Column</option>
                         </select>
                         <p className="form-label">
                             {layoutDescriptions[settings.layoutStyle]}
@@ -184,22 +186,41 @@ export default function SettingsVisuals({ settings, onChange, storyId }: Props) 
                             If enabled, the game will ignore theme-specific fonts for body text, ensuring maximum readability. Headers will remain stylized.
                         </p>
                     </div>
-                    {isDynamicTheme && (
-                        <div style={{ marginTop: '1.5rem', padding: '1rem', border: '1px dashed var(--border-color)', borderRadius: '4px', background: 'var(--bg-item)' }}>
-                            <h4 style={{ marginTop: 0, fontSize: '0.95rem', color: 'var(--accent-primary)' }}>Dynamic Theme Logic</h4>
-                            <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
-                                define the condition (ScribeScript) that triggers the <strong>alternate state</strong> (e.g. Darkness, Dungeon Mode).
+                    {themeStates.length > 0 && (
+                        <div className="special-field-group">
+                            <h4 className="special-label">{themeStates.length > 1 ? 'Ice and Frost' : 'Dynamic Theme'}</h4>
+                            <p className="special-desc">
+                                {themeStates.length > 1
+                                    ? 'The first matching condition sets the frost level. The frost recedes as Ice falls.'
+                                    : 'Enter a ScribeScript condition that switches on the alternate theme state.'}
                             </p>
-
-                            <SmartArea 
-                                value={currentCondition} 
-                                onChange={handleConditionChange} 
-                                minHeight="80px"
-                                storyId={storyId}
-                                qualityDefs={qualityDefs}
-                                placeholder={settings.visualTheme === 'masquerade' ? "$darkness > 50" : "$in_dungeon >= 1"}
-                                mode="condition" 
-                            />
+                            {themeStates.map(state => (
+                                <SmartArea
+                                    key={state.target}
+                                    label={state.label}
+                                    value={themeOverrides.find(rule => rule.theme === state.target)?.condition || ''}
+                                    onChange={value => changeThemeCondition(state.target, value)}
+                                    minHeight="38px"
+                                    storyId={storyId}
+                                    qualityDefs={qualityDefs}
+                                    placeholder={state.example}
+                                    mode="condition"
+                                />
+                            ))}
+                            {themeStates.length > 1 && (
+                                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                    <button
+                                        type="button"
+                                        className="tool-btn"
+                                        onClick={() => updateThemeStates(Object.fromEntries(themeStates.map(state => [state.target, state.example])))}
+                                    >
+                                        Use Default Frost Conditions
+                                    </button>
+                                    <button type="button" className="tool-btn" onClick={() => updateThemeStates({})}>
+                                        Clear Frost Conditions
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     )}
 

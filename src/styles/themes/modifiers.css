@@ -1374,3 +1374,67 @@ font-size: 0.9rem !important;
     clip-path: none !important;
     text-align: center;
 }
+/* Frost stays at the panel edges so it never covers a choice or changes the reading layout. */
+[data-theme='winterstrike'] {
+    --winterstrike-frost-opacity: 0;
+    --winterstrike-frost-width: 46px;
+}
+
+[data-theme='winterstrike'][data-frost='trace'] {
+    --winterstrike-frost-opacity: .31;
+}
+
+[data-theme='winterstrike'][data-frost='rime'] {
+    --winterstrike-frost-opacity: .63;
+    --winterstrike-frost-width: 66px;
+    --border-color: #587886;
+}
+
+[data-theme='winterstrike'][data-frost='deep'] {
+    --winterstrike-frost-opacity: .94;
+    --winterstrike-frost-width: 94px;
+    --border-color: #6b909e;
+    --border-light: #86aab1;
+}
+
+[data-theme='winterstrike'] :is(.storylet-container, .character-sheet) {
+    position: relative;
+}
+
+[data-theme='winterstrike'] :where(.cinematic-banner, .location-wrapper.mode-banner, .storylet-container, .character-sheet, .card)::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: var(--winterstrike-frost-width);
+    height: calc(var(--winterstrike-frost-width) * .68);
+    background: url("/themes/winterstrike/frost-corner.svg") left top / contain no-repeat;
+    opacity: var(--winterstrike-frost-opacity);
+    pointer-events: none;
+    z-index: 1;
+    transition: opacity .45s ease, width .45s ease, height .45s ease;
+}
+
+[data-theme='winterstrike'] :is(.cinematic-banner, .location-wrapper.mode-banner)::after {
+    width: min(30vw, calc(var(--winterstrike-frost-width) * 2.4));
+    height: min(16vw, calc(var(--winterstrike-frost-width) * 1.65));
+}
+
+[data-theme='winterstrike'] :is(.storylet-container, .character-sheet)::after {
+    left: auto;
+    right: 0;
+    transform: scaleX(-1);
+}
+
+@media (max-width: 600px) {
+    [data-theme='winterstrike'] :is(.storylet-container, .character-sheet, .card)::after {
+        max-width: 54px;
+        max-height: 36px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-theme='winterstrike'] :is(.cinematic-banner, .location-wrapper.mode-banner, .storylet-container, .character-sheet, .card)::after {
+        transition: none;
+    }
+}
