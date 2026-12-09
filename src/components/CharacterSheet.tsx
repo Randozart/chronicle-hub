@@ -23,6 +23,7 @@ const getCPforNextLevel = (level: number): number => level + 1;
 export default function CharacterSheet({ qualities, equipment, qualityDefs, settings, categories, engine, showHidden, imageLibrary }: CharacterSheetProps) {
     
     const categoriesToDisplay = settings.characterSheetCategories || [];
+    const sidebarQualities = settings.characterSheetQualities;
     const currencyIds = (settings.currencyQualities || []).map(c => c.replace('$', '').trim());
     const showIcons = settings.showQualityIconsInSheet;
 
@@ -32,7 +33,7 @@ export default function CharacterSheet({ qualities, equipment, qualityDefs, sett
         const allKeys = Array.from(new Set([...rawKeys, ...bonusKeys]));
 
         return allKeys.map(qid => {
-            if (currencyIds.includes(qid)) return null;
+            if (currencyIds.includes(qid) || (sidebarQualities && !sidebarQualities.includes(qid))) return null;
 
             const definition = qualityDefs[qid];
             
@@ -65,7 +66,7 @@ export default function CharacterSheet({ qualities, equipment, qualityDefs, sett
             return { ...definition, ...mergedState, baseLevel, effectiveLevel, tags: renderedTags };
         })
         .filter(Boolean as any);
-    }, [qualities, equipment, qualityDefs, categoriesToDisplay, engine, currencyIds, showHidden]);
+    }, [qualities, equipment, qualityDefs, categoriesToDisplay, sidebarQualities, engine, currencyIds, showHidden]);
 
     const validQualities = characterQualities.filter(q => q !== null);
 

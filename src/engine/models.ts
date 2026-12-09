@@ -252,6 +252,7 @@ export interface WorldSettings {
     startLocation?: string;
     locationId?: string;
     characterSheetCategories: string[];
+    characterSheetQualities?: string[];
     equipCategories: string[];
     currencyQualities?: string[];
     playerName: string;

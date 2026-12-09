@@ -61,7 +61,7 @@ export default function SettingsGameSystem({ settings, onChange, storyId, qualit
                     </select>
                     {Object.entries(settings.accountQualities ?? {}).map(([id, label]) => (
                         <p key={id}>{label} <code>{`$$account.${id}`}</code>{' '}
-                            <button type="button" onClick={() => handleChange('accountQualities',
+                            <button type="button" className="tool-btn" onClick={() => handleChange('accountQualities',
                                 Object.fromEntries(Object.entries(settings.accountQualities ?? {}).filter(([key]) => key !== id)))}>
                                 Remove
                             </button>
@@ -164,12 +164,12 @@ export default function SettingsGameSystem({ settings, onChange, storyId, qualit
                                 Default
                             </label>
                         </div>
-                        <button className="unequip-btn" style={{ width: 'auto', padding: '0.3rem 1rem', marginBottom: '0.25rem' }} onClick={() => {
+                        <button type="button" className="tool-btn" onClick={() => {
                             handleChange('commonCosts', (settings.commonCosts || []).filter((_, j) => j !== i));
                         }}>Remove</button>
                     </div>
                 ))}
-                <button className="equip-btn" style={{ width: 'auto', padding: '0.3rem 1rem' }} onClick={() => {
+                <button type="button" className="tool-btn" onClick={() => {
                     handleChange('commonCosts', [...(settings.commonCosts || []), { key: '', label: '', effects: '', default: false }]);
                 }}>Add Common Cost</button>
             </div>
