@@ -265,7 +265,8 @@ export interface WorldSettings {
     layoutStyle: LayoutStyle;
     nexusCenteredLayout?: boolean; 
     locationHeaderStyle?: 'standard' | 'banner' | 'hidden' | 'square' | 'circle' | 'title-card'; 
-    showHeaderInStorylet?: boolean; 
+    showHeaderInStorylet?: boolean;
+    storyletActionPlacement?: 'side-rail' | 'bottom';
     tabLocation?: 'main' | 'header' | 'sidebar';
     imageConfig?: {
         storylet?: 'default' | 'square' | 'landscape' | 'portrait' | 'circle';

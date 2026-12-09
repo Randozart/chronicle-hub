@@ -318,7 +318,7 @@ export default function StoryletMainForm({ initialData, onSave, onDelete, onDupl
                             <select
                                 value={form.musicMode || ''}
                                 onChange={e => handleChange('musicMode', e.target.value || undefined)}
-                                className="form-input"
+                                className="form-select"
                                 style={{ fontSize: '0.82rem' }}
                             >
                                 <option value="">Replace (stop location music)</option>

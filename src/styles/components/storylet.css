@@ -119,7 +119,7 @@
 .special-block-text { text-align: center; font-family: var(--font-main); color: var(--text-primary); text-transform: uppercase; letter-spacing: 0.2em; margin: 1.5rem 0; padding: 0.5rem; }
 /* Active storylets get a readable prose column and a persistent actions rail on wide screens. */
 @media (min-width: 1200px) {
-    .event-view .storylet-container {
+    .event-view[data-action-placement="side-rail"] .storylet-container {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
         gap: 2rem;
@@ -128,16 +128,16 @@
         margin: 0 auto;
     }
 
-    .event-view .storylet-main-content {
+    .event-view[data-action-placement="side-rail"] .storylet-main-content {
         grid-column: 1;
         margin-bottom: 0;
     }
 
-    .event-view .storylet-image-container {
+    .event-view[data-action-placement="side-rail"] .storylet-image-container {
         width: 150px;
     }
 
-    .event-view .options-container {
+    .event-view[data-action-placement="side-rail"] .options-container {
         grid-column: 2;
         margin-top: 0;
         position: sticky;
@@ -147,7 +147,7 @@
         padding-right: 0.4rem;
     }
 
-    .event-view .footer-actions {
+    .event-view[data-action-placement="side-rail"] .footer-actions {
         grid-column: 1 / -1;
     }
 }

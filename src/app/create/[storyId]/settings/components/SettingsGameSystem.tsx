@@ -44,6 +44,7 @@ export default function SettingsGameSystem({ settings, onChange, storyId, qualit
                     <legend>Account qualities</legend>
                     <p className="special-desc">Select counters that a finishing choice can award across characters in this world.</p>
                     <select
+                        className="form-select"
                         aria-label="Add account quality"
                         value=""
                         onChange={event => {

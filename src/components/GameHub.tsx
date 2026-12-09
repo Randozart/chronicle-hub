@@ -964,7 +964,10 @@ export default function GameHub(props: GameHubProps) {
         } else if (activeEvent) { 
             const showHeaderInStorylet = props.settings.showHeaderInStorylet === true;
             innerContent = (
-                <div className="event-view">
+                <div
+                    className="event-view"
+                    data-action-placement={props.settings.storyletActionPlacement === 'bottom' ? 'bottom' : 'side-rail'}
+                >
                     {showHeaderInStorylet && renderHeader()}
                     <StoryletDisplay
                         eventData={activeEvent}

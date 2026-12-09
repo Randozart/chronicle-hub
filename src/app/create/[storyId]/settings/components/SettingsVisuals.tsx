@@ -435,6 +435,20 @@ export default function SettingsVisuals({ settings, onChange, storyId }: Props) 
                             </select>
                         </div>
                     </div>
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="storylet-action-placement">Storylet Choice Placement</label>
+                        <select
+                            id="storylet-action-placement"
+                            className="form-select"
+                            value={settings.storyletActionPlacement === 'bottom' ? 'bottom' : 'side-rail'}
+                            onChange={event => handleChange('storyletActionPlacement', event.target.value)}
+                            aria-describedby="storylet-action-placement-help"
+                        >
+                            <option value="side-rail">Side rail</option>
+                            <option value="bottom">Below the story</option>
+                        </select>
+                        <p className="special-desc" id="storylet-action-placement-help">On narrow screens, choices appear below the story.</p>
+                    </div>
                     { showPolaroidNote && (
                         <p className="special-desc" style={{ marginTop: '-0.5rem', marginBottom: '1rem' }}>
                             Cards (Alt) may look similar or different to Cards depending on the <em>Visual Theme</em> chosen
