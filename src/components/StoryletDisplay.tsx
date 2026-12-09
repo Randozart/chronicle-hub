@@ -284,6 +284,9 @@ export default function StoryletDisplay({
         const imageCode = resolution.image_code || storylet.image_code || "";
         
         const changes = resolution.qualityChanges || [];
+        const challengeOutcome = resolution.skillCheckDetails?.description && typeof resolution.wasSuccess === 'boolean'
+            ? (resolution.wasSuccess ? 'success' : 'failure')
+            : null;
 
         return (
             <div className="storylet-container">
@@ -302,7 +305,12 @@ export default function StoryletDisplay({
                         </div>
                     )}
                     <div className="storylet-text-content">
-                        <h1><FormattedText text={resolution.title} /></h1> 
+                        <h1><FormattedText text={resolution.title} /></h1>
+                        {challengeOutcome && (
+                            <p className={`result-title ${challengeOutcome}`} role="status">
+                                {challengeOutcome === 'success' ? 'Success' : 'Failure'}
+                            </p>
+                        )}
                         <div className="storylet-text">
                             <FormattedText text={resolution.body} />
                         </div>
