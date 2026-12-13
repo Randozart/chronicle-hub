@@ -30,3 +30,14 @@ test('text processor handles sibling parentheses and negation', () => {
 test('text processor does not split quoted operators', () => {
     assert.equal(check('$name == "a || b" && $a >= 1', { name: 'a || b', a: 1 }), true);
 });
+
+test('runtime reports over-depth conditions only when the branch is reached', () => {
+    const deep = '('.repeat(300) + '1' + ')'.repeat(300);
+    const errors: string[] = [];
+    assert.equal(evaluateCondition(`1 || ${deep}`, {}, {}, null, 0, {}, errors), true);
+    assert.equal(evaluateCondition(`0 && ${deep}`, {}, {}, null, 0, {}, errors), false);
+    assert.deepEqual(errors, []);
+    assert.equal(evaluateCondition(`0 || ${deep}`, {}, {}, null, 0, {}, errors), false);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /Boolean nesting exceeds 256 at offset 261/);
+});

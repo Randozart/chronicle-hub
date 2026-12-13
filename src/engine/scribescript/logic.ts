@@ -2,7 +2,7 @@
 import { PlayerQualities, QualityDefinition, QualityState } from '../models';
 import { ScribeEvaluator, TraceLogger } from './types';
 import { resolveComplexExpression } from './variables';
-import { splitTopLevelBoolean, unwrapOuterParentheses } from './boolean';
+import { evaluateConditionTree, parseCondition } from './boolean';
 
 export function evaluateCondition(
     expression: string | undefined, 
@@ -17,25 +17,32 @@ export function evaluateCondition(
     evaluator: ScribeEvaluator
 ): boolean {
     if (!expression) return true;
+    try {
+        return evaluateConditionTree(expression, parseCondition(expression), text =>
+            evaluateConditionLeaf(text, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator),
+        );
+    } catch (error) {
+        if (errors) errors.push(`Condition Error "${expression}": ${error instanceof Error ? error.message : String(error)}`);
+        return false;
+    }
+}
+
+function evaluateConditionLeaf(
+    expression: string | undefined,
+    qualities: PlayerQualities,
+    defs: Record<string, QualityDefinition>,
+    self: { qid: string, state: QualityState } | null,
+    resolutionRoll: number,
+    aliases: Record<string, string>,
+    errors: string[] | undefined,
+    logger: TraceLogger | undefined,
+    depth: number,
+    evaluator: ScribeEvaluator
+): boolean {
+    if (!expression) return true;
     const trimExpr = expression.trim();
     try {
-        const orParts = splitTopLevelBoolean(trimExpr, '||');
-        if (orParts) {
-            return orParts.some(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator));
-        }
-        const andParts = splitTopLevelBoolean(trimExpr, '&&');
-        if (andParts) {
-            return andParts.every(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator));
-        }
-        const unwrapped = unwrapOuterParentheses(trimExpr);
-        if (unwrapped !== null) {
-            return evaluateCondition(unwrapped, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator);
-        }
-        if (trimExpr.startsWith('!')) {
-            return !evaluateCondition(trimExpr.slice(1), qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, evaluator);
-        }
-
-                const operatorMatch = trimExpr.match(/(!=|>=|<=|==|=|>|<)/);
+        const operatorMatch = trimExpr.match(/(!=|>=|<=|==|=|>|<)/);
         if (!operatorMatch) {
             const val = resolveComplexExpression(trimExpr, qualities, defs, aliases, self, resolutionRoll, errors, undefined, depth, evaluator);
             const result = val === 'true' || val === true || Number(val) > 0;
@@ -57,7 +64,7 @@ export function evaluateCondition(
         let result = false;
         
         // Some comparisons were failing, because the parser pipeline was turning numbers into strings 
-        // or trying to compare strings prepared for safeEval using multiple quotes.
+        // or trying to compare strings prepared for scalar parsing using multiple quotes.
         // This operation tries to revert that by seeing if these are numbers, actually, or whether they compary without quotes.
         if (operator === '==' || operator === '=' || operator === '!=') {
             // 1. Convert both to strings and STRIP literal quotes

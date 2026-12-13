@@ -268,7 +268,7 @@ export default function LogicMathPage() {
     <div className="docs-callout">
         <strong style={{color: 'var(--docs-text-main)'}}>How to tell the difference:</strong>
         <p className="docs-p" style={{fontSize: '0.9rem', margin: '0.5rem 0 0 0'}}>
-            If it starts with <code>Math.</code>, it's a JavaScript function. If it doesn't, it's a standard ScribeScript operation.
+            Use <code>Math.</code> for numeric functions such as rounding, powers, and minimum or maximum values.
         </p>
         <div className="docs-grid" style={{margin:'1rem 0 0 0'}}>
             <div className="docs-card" style={{padding:'1rem'}}>
@@ -277,7 +277,7 @@ export default function LogicMathPage() {
                 <code className="docs-code" style={{marginLeft:'1rem'}}>{`{ A | B }`}</code>
             </div>
             <div className="docs-card" style={{padding:'1rem'}}>
-                <h4 className="docs-h4" style={{color:'var(--docs-accent-green)'}}>JavaScript <code>{`Math()`}</code></h4>
+                <h4 className="docs-h4" style={{color:'var(--docs-accent-green)'}}><code>Math</code> functions</h4>
                 <code className="docs-code">{`{ Math.floor(...) }`}</code>
                 <code className="docs-code" style={{marginLeft:'1rem'}}>{`{ Math.pow(...) }`}</code>
             </div>
@@ -286,7 +286,7 @@ export default function LogicMathPage() {
 
     <h3 className="docs-h3">Useful <code>{`Math()`}</code> Functions</h3>
     <p className="docs-p">
-        You can call standard JavaScript <code>{`Math()`}</code> functions directly inside a logic block. Here are some of the most useful ones for game development.
+        You can call supported <code>Math</code> functions directly inside a logic block. Here are some of the most useful ones for game development.
     </p>
     <table className="docs-table">
         <thead><tr><th>Function</th><th>Description</th><th>Example</th></tr></thead>

@@ -68,7 +68,7 @@ Framework-agnostic TypeScript shared by client and server:
 
 ### ScribeScript (the DSL)
 
-Writers embed logic in text fields: `{$quality_id}` interpolation, `visible_if`/`unlock_if` condition strings, `pass_quality_change` effect strings, `{ // comments }`. Evaluation flows through `textProcessor.ts` (`evaluateText`/`evaluateCondition`) into `scribescript/` helpers. Numeric expressions are ultimately evaluated by `src/utils/safeEval.ts` — literally `new Function('Math', ...)` with Math injected; on error it returns the raw expression string. There are Prism highlighters for it in `src/utils/` (`prism-scribescript.ts`, `scribeHighlighter.ts`).
+Writers embed logic in text fields: `{$quality_id}` interpolation, `visible_if`/`unlock_if` condition strings, `pass_quality_change` effect strings, `{ // comments }`. Evaluation flows through `textProcessor.ts` (`evaluateText`/`evaluateCondition`) into `scribescript/` helpers. Scalar expressions use a token scanner, Pratt parser and bounded interpreter. See [the parser design and parity gates](docs/scribescript-parser.md). There are Prism highlighters for it in `src/utils/` (`prism-scribescript.ts`, `scribeHighlighter.ts`).
 
 **Gotcha:** quality *names* themselves may contain ScribeScript; UI that humanizes lock reasons must run `evaluate()` over names and the final assembled string (shared util pattern introduced in `src/utils/lockReason.ts` / `categoryMatching.ts` — prefer the shared utils over copy-pasting regex humanizers; three divergent copies caused a real bug batch).
 
