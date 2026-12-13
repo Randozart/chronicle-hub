@@ -1,108 +1,92 @@
-/**
- * Parenthesis- and quote-aware helpers for boolean condition parsing.
- *
- * Condition strings are a small DSL, not JavaScript, so `&&` and `||` must be
- * split only at the top level. Splitting on every occurrence makes
- * `A && (B || C)` behave like `(A && B) || C`, which silently hides authored
- * content. Braces and brackets are treated as grouping too because ScribeScript
- * interpolations may contain their own comparisons and operators.
- */
+interface Span {
+    start: number;
+    end: number;
+}
 
-/** Advance through closing brackets and quoted spans while scanning. */
-function scanGrouping(expression: string, visit: (index: number, char: string) => void): void {
+type Condition = Span & (
+    | { kind: 'leaf' | 'depth-limit' }
+    | { kind: 'not' | 'group'; child: Condition }
+    | { kind: 'and' | 'or'; children: Condition[] }
+);
+
+/** Scan Boolean separators while preserving legacy grouping and quoted text. */
+function scanSeparators(source: string, start: number, end: number) {
+    const and: number[] = [];
+    const or: number[] = [];
+    let quote = '';
     let depth = 0;
-    let inQuote = false;
-    let quoteChar = '';
+    let firstClose = -1;
+    let underflow = false;
 
-    for (let i = 0; i < expression.length; i++) {
-        const char = expression[i];
-
-        if (inQuote) {
-            if (char === '\\') {
-                i++;
-                continue;
-            }
-            if (char === quoteChar) inQuote = false;
-            continue;
-        }
-        if (char === '"' || char === "'") {
-            inQuote = true;
-            quoteChar = char;
-            continue;
-        }
-        if (char === '(' || char === '[' || char === '{') {
+    for (let i = start; i < end; i++) {
+        const char = source[i];
+        if (quote) {
+            if (char === '\\') i++;
+            else if (char === quote) quote = '';
+        } else if (char === '"' || char === "'") {
+            quote = char;
+        } else if (char === '(' || char === '[' || char === '{') {
             depth++;
-            continue;
-        }
-        if (char === ')' || char === ']' || char === '}') {
+        } else if (char === ')' || char === ']' || char === '}') {
+            if (depth === 0) underflow = true;
             depth = Math.max(0, depth - 1);
-            continue;
+            if (depth === 0 && firstClose < 0) firstClose = i;
+        } else if (depth === 0 && i + 1 < end) {
+            // The legacy scanner checks every offset, including overlapping operators.
+            if (char === '|' && source[i + 1] === '|') or.push(i);
+            if (char === '&' && source[i + 1] === '&') and.push(i);
         }
-        if (depth === 0) visit(i, char);
     }
+
+    return {
+        and,
+        or,
+        wrapped: source[start] === '(' && source[end - 1] === ')' &&
+            firstClose === end - 1 && depth === 0 && !quote && !underflow,
+    };
 }
 
-/**
- * Split an expression on a top-level boolean operator. Returns null when the
- * operator does not occur at depth zero, so callers can try the next
- * precedence level.
- */
-export function splitTopLevelBoolean(expression: string, operator: '&&' | '||'): string[] | null {
-    const parts: string[] = [];
-    let start = 0;
-    let found = false;
+/** Split on top-level Boolean operators and leave comparison syntax opaque. */
+export function parseCondition(source: string): Condition {
+    const parse = (span: Span, depth: number): Condition => {
+        if (depth > 256) return { ...span, kind: 'depth-limit' };
+        const trimmed = source.slice(span.start, span.end);
+        const start = span.start + trimmed.length - trimmed.trimStart().length;
+        const end = start + trimmed.trim().length;
+        const { or, and, wrapped } = scanSeparators(source, start, end);
+        const separators = or.length ? or : and;
 
-    scanGrouping(expression, (index) => {
-        if (!expression.startsWith(operator, index)) return;
-        parts.push(expression.slice(start, index));
-        start = index + operator.length;
-        found = true;
-    });
-
-    if (!found) return null;
-    parts.push(expression.slice(start));
-    return parts;
-}
-
-/**
- * Remove one pair of parentheses when, and only when, it wraps the whole
- * expression. `(A) && (B)` must keep both pairs; `(A && B)` may unwrap.
- */
-export function unwrapOuterParentheses(expression: string): string | null {
-    const trimmed = expression.trim();
-    if (!trimmed.startsWith('(') || !trimmed.endsWith(')')) return null;
-
-    let depth = 0;
-    let inQuote = false;
-    let quoteChar = '';
-
-    for (let i = 0; i < trimmed.length; i++) {
-        const char = trimmed[i];
-
-        if (inQuote) {
-            if (char === '\\') {
-                i++;
-                continue;
+        if (separators.length) {
+            const children: Condition[] = [];
+            let cursor = start;
+            for (const separator of separators) {
+                children.push(parse({ start: cursor, end: Math.max(cursor, separator) }, depth + 1));
+                cursor = separator + 2;
             }
-            if (char === quoteChar) inQuote = false;
-            continue;
+            children.push(parse({ start: cursor, end }, depth + 1));
+            return { ...span, kind: or.length ? 'or' : 'and', children };
         }
-        if (char === '"' || char === "'") {
-            inQuote = true;
-            quoteChar = char;
-            continue;
+        if (wrapped) return { ...span, kind: 'group', child: parse({ start: start + 1, end: end - 1 }, depth + 1) };
+        if (source[start] === '!' && start < end) {
+            return { ...span, kind: 'not', child: parse({ start: start + 1, end }, depth + 1) };
         }
-        if (char === '(' || char === '[' || char === '{') {
-            depth++;
-            continue;
-        }
-        if (char === ')' || char === ']' || char === '}') {
-            depth--;
-            if (depth === 0 && i < trimmed.length - 1) return null;
-            if (depth < 0) return null;
-        }
-    }
+        return { ...span, kind: 'leaf' };
+    };
 
-    if (depth !== 0 || inQuote) return null;
-    return trimmed.slice(1, -1);
+    return parse({ start: 0, end: source.length }, 0);
+}
+
+/** Evaluate reached branches, enforcing depth limits only where they are encountered. */
+export function evaluateConditionTree(source: string, tree: Condition, leaf: (text: string) => boolean): boolean {
+    const evaluate = (node: Condition): boolean => {
+        switch (node.kind) {
+            case 'depth-limit': throw new RangeError(`Boolean nesting exceeds 256 at offset ${node.start}`);
+            case 'leaf': return leaf(source.slice(node.start, node.end));
+            case 'group': return evaluate(node.child);
+            case 'not': return !evaluate(node.child);
+            case 'and': return node.children.every(evaluate);
+            case 'or': return node.children.some(evaluate);
+        }
+    };
+    return evaluate(tree);
 }

@@ -1,5 +1,5 @@
 // src/engine/scribescript/variables.ts
-import { safeEval } from '@/utils/safeEval';
+import { evaluateScalarOrLiteral } from './scalar';
 import { PlayerQualities, QualityDefinition, QualityState, QualityType, TargetEvalContext } from '../models';
 import { ScribeEvaluator, TraceLogger } from './types';
 const VARIABLE_REGEX = /((?:\$\.)|[@#\$](?:\{.*?\}|[a-zA-Z0-9_]+))(?:\[(.*?)\])?((?:\.[a-zA-Z0-9_]+)*)/g;
@@ -48,7 +48,7 @@ export function resolveComplexExpression(
         if (/^[a-zA-Z0-9_]+$/.test(varReplacedExpr.trim())) return varReplacedExpr.trim();
         if (!isNaN(Number(varReplacedExpr))) return Number(varReplacedExpr);
 
-        return safeEval(varReplacedExpr);
+        return evaluateScalarOrLiteral(varReplacedExpr);
     } catch (e: any) {
         if (errors) errors.push(`Expression Error "${expr}": ${e.message}`);
         return `[ERROR: ${expr}]`;

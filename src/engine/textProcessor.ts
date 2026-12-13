@@ -1,14 +1,16 @@
 // src/engine/textProcessor.ts
 
-import { safeEval } from '@/utils/safeEval';
+import { evaluateScalarOrLiteral } from './scribescript/scalar';
+import { expandTemplate, parseConditionalArms } from './scribescript/template';
+import { sanitizeScribeScript } from './scribescript/utils';
+
+export { sanitizeScribeScript } from './scribescript/utils';
 import { PlayerQualities, QualityDefinition, QualityState, QualityType } from './models';
 import { SCOPED_REFERENCE, SCOPED_TOKEN, type ScribeScopes } from './scribescript/scopes';
 import { ScribeEvaluator } from './scribescript/types';
-import { splitTopLevelBoolean, unwrapOuterParentheses } from './scribescript/boolean';
+import { evaluateConditionTree, parseCondition } from './scribescript/boolean';
 
 export type TraceLogger = (message: string, depth: number, type?: 'INFO' | 'SUCCESS' | 'WARN' | 'ERROR') => void;
-
-type EvaluationContext = 'LOGIC' | 'TEXT';
 
 const SEPARATORS: Record<string, string> = { 
     'comma': ', ', 'pipe': ' | ', 'newline': '\n', 'break': '<br/>', 'and': ' and ', 'space': ' ' 
@@ -17,39 +19,8 @@ const SEPARATORS: Record<string, string> = {
 const VARIABLE_REGEX = new RegExp(String.raw`(?<![\\$])(?:${SCOPED_TOKEN}|([@#\$](?:\{.*?\}|[a-zA-Z0-9_]+|\(.*?\))|\$\.)(?:\[([\s\S]*?)\])?((?:\.[a-zA-Z0-9_]+)*))`, 'g');
 
 /**
- * Removes `{ // comments }` from ScribeScript strings
- * to prevent them from interfering with parsing logic.
- * 
- * @param text The raw ScribeScript string.
- * @returns The sanitized string with comments removed.
- */
-export function sanitizeScribeScript(text: string): string {
-    if (!text) return "";
-    let buffer = "";
-    let i = 0;
-    let commentDepth = 0;
-
-    while (i < text.length) {
-        if (commentDepth === 0 && text[i] === '{' && i + 2 < text.length && text[i+1] === '/' && text[i+2] === '/') {
-            commentDepth = 1;
-            i += 3; 
-            continue;
-        }
-        if (commentDepth > 0) {
-            if (text[i] === '{') commentDepth++;
-            else if (text[i] === '}') commentDepth--;
-            i++;
-            continue;
-        }
-        buffer += text[i];
-        i++;
-    }
-    return buffer;
-}
-
-/**
  * The main method to evaluate ScribeScript text blocks.
- * It first sanitizes the input, then recursively processes it using `evaluateRecursive()`.
+ * It removes comments, then expands template blocks in legacy evaluation order.
  * 
  * @param rawText The text containing ScribeScript syntax.
  * @param qualities The current player qualities.
@@ -76,22 +47,26 @@ export function evaluateText(
     scopes?: ScribeScopes
 ): string {
     if (!rawText) return '';
-    if (selfContext && depth === 0) {
-
-    } else {
-        if (rawText.includes('$.')) {
-        }
-    }
     const cleanText = sanitizeScribeScript(rawText);
-    const effectiveAliases = aliases || {}; 
-    
+    const effectiveAliases = aliases || {};
+    let currentBlock = '';
+
     try {
-        return evaluateRecursive(cleanText, 'TEXT', qualities, qualityDefs, effectiveAliases, selfContext, resolutionRoll, errors, logger, depth, locals, scopes);
-    } catch (e: any) {
-        const msg = `Fatal Parser Error: ${e.message}`;
-        console.error(msg);
-        if (errors) errors.push(msg);
-        return `[ERROR: ${e.message}]`;
+        return expandTemplate(cleanText, (content) => {
+            currentBlock = `{${content}}`;
+            logger?.(`Eval: ${currentBlock}`, depth);
+            const value = evaluateExpression(
+                content, qualities, qualityDefs, effectiveAliases, selfContext,
+                resolutionRoll, errors, logger, depth + 1, locals, scopes,
+            );
+            const replacement = value == null ? '' : value.toString().trim();
+            if (replacement !== '') logger?.(`Result: "${replacement}"`, depth, 'SUCCESS');
+            return replacement;
+        });
+    } catch (error) {
+        const message = (error as Error).message;
+        errors?.push(`Recursion Error in block "${currentBlock}": ${message}`);
+        return '[SCRIPT ERROR]';
     }
 }
 
@@ -101,63 +76,6 @@ export function readScribeVariable(
 ): string | number {
     return resolveVariable(reference, qualities, definitions, {}, null, 0,
         undefined, undefined, 0, evaluateText, scopes);
-}
-
-/**
- * Handles nested ScribeScript blocks like `{{$a} + {$b}}` by resolving
- * the innermost braces first and working outward.
- * Contains a safety break to prevent infinite recursion loops.
- */
-function evaluateRecursive(
-    text: string,
-    context: EvaluationContext,
-    qualities: PlayerQualities,
-    defs: Record<string, QualityDefinition>,
-    aliases: Record<string, string>,
-    self: { qid: string, state: QualityState } | null,
-    resolutionRoll: number,
-    errors?: string[],
-    logger?: TraceLogger,
-    depth: number = 0,
-    locals?: Record<string, number | string>,
-    scopes?: ScribeScopes
-): string {
-    let currentText = text;
-    let currentBlock = ""; 
-
-    try {
-        for (let i = 0; i < 500; i++) {
-            const innermostBlockMatch = currentText.match(/\{([^{}]*?)\}/);
-            if (!innermostBlockMatch) break;
-
-            const blockWithBraces = innermostBlockMatch[0];
-            const blockContent = innermostBlockMatch[1];
-            currentBlock = blockWithBraces; 
-            
-            if (logger && context === 'TEXT') {
-                logger(`Eval: ${blockWithBraces}`, depth);
-            }
-
-            const resolvedValue = evaluateExpression(blockContent, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth + 1, locals, scopes);
-            
-            const safeValue = (resolvedValue === undefined || resolvedValue === null) ? "" : resolvedValue.toString().trim();
-            
-            if (logger && context === 'TEXT' && safeValue !== "") {
-                 logger(`Result: "${safeValue}"`, depth, 'SUCCESS');
-            }
-
-            currentText = currentText.replace(blockWithBraces, () => safeValue);
-        }
-
-        if (context === 'LOGIC') {
-            return evaluateExpression(currentText, qualities, defs, aliases, self, resolutionRoll, errors, logger, depth, locals, scopes).toString();
-        } else {
-            return currentText;
-        }
-    } catch (e: any) {
-        if (errors) errors.push(`Recursion Error in block "${currentBlock}": ${e.message}`);
-        return "[SCRIPT ERROR]";
-    }
 }
 
 /**
@@ -248,7 +166,7 @@ function evaluateExpression(
 }
 
 /**
- * Resolves variables within a string and executes the result as a mathematical expression using safeEval.
+ * Resolves variables within a string and executes the result as a mathematical expression with the scalar interpreter.
  * 
  * **Sigil Rules:**
  * - Variables **must** be prefixed with `$` (Quality), `#` (World), or `@` (Alias).
@@ -334,7 +252,7 @@ function resolveComplexExpression(
                         return resolved;
                     }
                     
-                    // Escape quotes/newlines for safeEval
+                    // Escape quotes/newlines for scalar parsing
                     const safeStr = resolved
                         .replace(/\\/g, '\\\\')
                         .replace(/"/g, '\\"')
@@ -350,7 +268,7 @@ function resolveComplexExpression(
         if (/^[a-zA-Z0-9_]+$/.test(varReplacedExpr.trim())) return varReplacedExpr.trim();
         if (!isNaN(Number(varReplacedExpr))) return Number(varReplacedExpr);
 
-        return safeEval(varReplacedExpr);
+        return evaluateScalarOrLiteral(varReplacedExpr);
     } catch (e: any) {
         if (errors) errors.push(`Expression Error "${expr}": ${e.message}`);
         return `[ERROR: ${expr}]`;
@@ -566,60 +484,21 @@ function evaluateConditional(
     scopes?: ScribeScopes
 ): string {
 
-    const branches = splitByPipe(expr);
-    
-    for (const branch of branches) {
-        const colonIndex = branch.indexOf(':');
-        
-        if (colonIndex > -1) {
-            // This is an "If" or "Else If" branch
-            const conditionStr = branch.substring(0, colonIndex).trim();
-            
-            const isMet = evaluateCondition(conditionStr, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes);
-            
-            if (isMet) {
-                if (logger) logger(`Condition [${conditionStr}] TRUE`, depth, 'SUCCESS');
-                
-                // Extract the result text
-                let resultStr = branch.substring(colonIndex + 1).trim();
-                
-                // Clean up quotes and .trim() again to prevent indentation bugs
-                const cleanedResult = resultStr.replace(/^['"]|['"]$/g, '').trim();
-                
-                return evaluateText(cleanedResult, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1, undefined, scopes);
-            }
-            // If condition is NOT met, the loop continues to the next branch (|)
+    for (const { condition, body } of parseConditionalArms(expr)) {
+        if (condition !== undefined) {
+            const matched = evaluateCondition(
+                condition, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes,
+            );
+            if (!matched) continue;
+            logger?.(`Condition [${condition}] TRUE`, depth, 'SUCCESS');
         } else {
-            // This is the "Else" or "Default" branch because it has no colon
-            if (logger) logger(`-> Default branch`, depth, 'INFO');
-            
-            // Clean up quotes and .trim() again to prevent indentation bugs
-            const cleanedResult = branch.trim().replace(/^['"]|['"]$/g, '').trim();
-            
-            return evaluateText(cleanedResult, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1, undefined, scopes);
+            logger?.('-> Default branch', depth, 'INFO');
         }
+        const cleaned = body.replace(/^['"]|['"]$/g, '').trim();
+        return evaluateText(cleaned, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth + 1, undefined, scopes);
     }
-    
-    return ""; // Should only reach here if no branches match and no default exists
-}
 
-// Helper function to cleanly split pipes that are only relevant to the current depth.
-function splitByPipe(str: string): string[] {
-    const result: string[] = [];
-    let current = "";
-    let depth = 0;
-    for (let i = 0; i < str.length; i++) {
-        if (str[i] === '{') depth++;
-        if (str[i] === '}') depth--;
-        if (str[i] === '|' && depth === 0) {
-            result.push(current.trim());
-            current = "";
-        } else {
-            current += str[i];
-        }
-    }
-    if (current) result.push(current.trim());
-    return result;
+    return '';
 }
 
 /**
@@ -740,19 +619,31 @@ export function evaluateCondition(
     scopes?: ScribeScopes
 ): boolean {
     if (!expression) return true;
+    try {
+        return evaluateConditionTree(expression, parseCondition(expression), text =>
+            evaluateConditionLeaf(text, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes),
+        );
+    } catch (error) {
+        if (errors) errors.push(`Condition Error "${expression}": ${error instanceof Error ? error.message : String(error)}`);
+        return false;
+    }
+}
+
+function evaluateConditionLeaf(
+    expression: string | undefined,
+    qualities: PlayerQualities,
+    defs: Record<string, QualityDefinition> = {},
+    self: { qid: string, state: QualityState } | null = null,
+    resolutionRoll: number = 0,
+    aliases: Record<string, string> = {},
+    errors?: string[],
+    logger?: TraceLogger,
+    depth: number = 0,
+    scopes?: ScribeScopes
+): boolean {
+    if (!expression) return true;
     const trimExpr = expression.trim();
     try {
-        const orParts = splitTopLevelBoolean(trimExpr, '||');
-        if (orParts) return orParts.some(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes));
-
-        const andParts = splitTopLevelBoolean(trimExpr, '&&');
-        if (andParts) return andParts.every(part => evaluateCondition(part, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes));
-
-        const unwrapped = unwrapOuterParentheses(trimExpr);
-        if (unwrapped !== null) return evaluateCondition(unwrapped, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes);
-
-        if (trimExpr.startsWith('!')) return !evaluateCondition(trimExpr.slice(1), qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes);
-
         const opData = findBinaryOperator(trimExpr);
         
         if (!opData) {

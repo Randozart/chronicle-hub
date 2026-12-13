@@ -1,287 +1,195 @@
 import { SCOPED_REFERENCE } from '../scribescript/scopes';
-// src/engine/mechanics/effectParser.ts
-import { sanitizeScribeScript } from '../scribescript/utils';
-import { EngineContext } from './types';
-import { getCandidateIds, parseCollectionArgs } from '../scribescript/macros'; 
+import { parseEffectCommand, parseEffectList } from '../scribescript/effects';
+import { getCandidateIds, parseCollectionArgs } from '../scribescript/macros';
+import { equipItem } from '../equipmentRules';
 import { changeQuality, createNewQuality, batchChangeQuality } from './qualityOperations';
 import { parseAndQueueTimerInstruction } from './scheduler';
-import { equipItem } from '../equipmentRules';
+import { EngineContext } from './types';
 
-function splitEffectsString(str: string): string[] {
-    const result: string[] = [];
-    let current = '';
-    let bracketDepth = 0; 
-    let braceDepth = 0;   
-    let inQuote = false;
-    let quoteChar = '';
+type Command = ReturnType<typeof parseEffectCommand>;
 
-    for (let i = 0; i < str.length; i++) {
-        const char = str[i];
-        if (inQuote) {
-            current += char;
-            if (char === quoteChar) inQuote = false;
-        } else {
-            if (char === '"' || char === "'") {
-                inQuote = true; quoteChar = char; current += char;
-            } else if (char === '[') {
-                bracketDepth++; current += char;
-            } else if (char === ']') {
-                if (bracketDepth > 0) bracketDepth--; current += char;
-            } else if (char === '{') {
-                braceDepth++; current += char;
-            } else if (char === '}') {
-                if (braceDepth > 0) braceDepth--; current += char;
-            } else if (char === ',' && bracketDepth === 0 && braceDepth === 0) {
-                result.push(current.trim()); current = '';
-            } else {
-                current += char;
-            }
+/** Execute statements in order, inserting generated commands before the next sibling. */
+export function parseAndApplyEffects(ctx: EngineContext, source: string): void {
+    const lists = [parseEffectList(source)];
+    while (lists.length) {
+        const next = lists[lists.length - 1].next();
+        if (next.done) {
+            lists.pop();
+            continue;
         }
-    }
-    if (current.trim()) result.push(current.trim());
-    return result;
-}
-
-export function parseAndApplyEffects(
-    ctx: EngineContext,
-    effectsString: string,
-): void {
-    const cleanEffectsString = sanitizeScribeScript(effectsString).replace(/\n/g, ' ');
-    if (!cleanEffectsString) return;
-    const effects = splitEffectsString(cleanEffectsString); 
-
-    for (const rawEffect of effects) {
-        let command = rawEffect.trim();
-        if (!command) continue;
-
+        let command = next.value;
         ctx.executedEffectsLog.push(`[RESOLVING] ${command.substring(0, 50)}${command.length > 50 ? '...' : ''}`);
-        const prevErrorCount = ctx.errors.length;
+        const previousErrors = ctx.errors.length;
         if (command.includes('{')) {
             const resolved = ctx.evaluateText(command);
             if (resolved !== command) {
                 command = resolved.trim();
                 ctx.executedEffectsLog.push(`   -> [EXPANDED] "${command}"`);
-                if (command.includes(',') && !command.match(/^%[a-zA-Z]/)) { 
-                    parseAndApplyEffects(ctx, command);
+                if (command.includes(',') && !/^%[a-zA-Z]/.test(command)) {
+                    lists.push(parseEffectList(command));
                     continue;
                 }
             }
         }
-        const macroMatch = command.match(/^%([a-zA-Z_]+)\[(.*?)\]$/);
-        if (macroMatch && ['schedule', 'reset', 'update', 'cancel'].includes(macroMatch[1])) {
-            const [, cmdName, args] = macroMatch;
-            ctx.executedEffectsLog.push(`[EXECUTE] Timer: ${cmdName}`);
-            parseAndQueueTimerInstruction(ctx, cmdName, args);
-        }
-        else if (command.startsWith('%all')) {
-            const batchMatch = command.match(/^%all\[([^;\]]+)(?:;\s*([^\]]+))?\]\s*(=|\+=|-=)\s*(.*)$/);
-            if (batchMatch) {
-                const [, catExpr, filterExpr, op, val] = batchMatch;
-                const numVal = isNaN(Number(val)) ? val : Number(val);
-                ctx.executedEffectsLog.push(`[EXECUTE] Batch: Category[${catExpr}] ${op} ${numVal}`);
-                batchChangeQuality(ctx, catExpr, op, numVal, filterExpr);
-            }
-        }
-        else if (command.startsWith('%pick') || command.startsWith('%roll') || command.startsWith('%all')) {
-            const match = command.match(/^(%(?:pick|roll|all))\[(.*?)\]\s*(=|\+=|-=)\s*(.*)$/);
-            
-            if (match) {
-                const [, macroName, argsStr, op, val] = match;
-                const macroType = macroName.substring(1) as 'pick' | 'roll' | 'all';
-                const args = argsStr.split(';').map(s => s.trim());
 
-                const finalVal = ctx.evaluateText(val); 
-
-                const wrapperEval = (t: string) => ctx.evaluateText(t);
-                const { category, count, filter } = parseCollectionArgs(args, macroType, wrapperEval);
-
-                const candidates = getCandidateIds(
-                    category, 
-                    filter, 
-                    ctx.qualities, 
-                    ctx.worldContent.qualities, 
-                    ctx.resolutionRoll, 
-                    ctx.tempAliases, 
-                    ctx.errors, 
-                    undefined, 
-                    0, 
-                    (t) => ctx.evaluateText(t || "")
-                );
-
-                if (candidates.length > 0) {
-                    let selected: string[] = [];
-
-                    if (macroType === 'roll') {
-                        const pool: string[] = [];
-                        candidates.forEach(qid => {
-                            const q = ctx.qualities[qid];
-                            if (q && 'level' in q && q.level > 0) {
-                                const tickets = Math.min(q.level, 100); 
-                                for(let i=0; i<tickets; i++) pool.push(qid);
-                            }
-                        });
-                        if (pool.length > 0) {
-                            for(let i=0; i<count; i++) selected.push(pool[Math.floor(Math.random() * pool.length)]);
-                        }
-                    } else if (macroType === 'pick') {
-                        selected = candidates.sort(() => 0.5 - Math.random()).slice(0, count);
-                    } else {
-                        selected = candidates.slice(0, count);
-                    }
-                    
-                    const numVal = isNaN(Number(finalVal)) ? finalVal : Number(finalVal);
-                    ctx.executedEffectsLog.push(`[EXECUTE] ${macroType} [${category}] (${selected.length}) ${op} ${finalVal}`);
-                    
-                    for (const qid of selected) {
-                        changeQuality(ctx, qid, op, numVal, {});
-                    }
-                } else {
-                    ctx.executedEffectsLog.push(`[EXECUTE] ${macroType} [${category}]: No candidates found.`);
-                }
-            }
-        }
-        else if (command.startsWith('%new')) {
-            const newMatch = command.match(/^%new\[(.*?)(?:;\s*(.*))?\](?:\s*(=)\s*([\s\S]*))?$/);
-            if (newMatch) {
-                const [, idExpr, argsStr, op, valStr] = newMatch;
-                const newId = idExpr.trim(); 
-
-                let finalVal: string | number = 1; 
-                if (op && valStr) {
-                    const trimmedValStr = valStr.trim();
-                    if (!isNaN(Number(trimmedValStr)) && trimmedValStr !== "") {
-                        finalVal = Number(trimmedValStr);
-                    } else {
-                        finalVal = trimmedValStr.replace(/^['"]|['"]$/g, "");
-                    }
-                }
-
-                ctx.executedEffectsLog.push(`[EXECUTE] New: ${newId} = ${finalVal}`);
-
-
-                const props: Record<string, any> = {};
-                let templateId = null;
-
-                if (argsStr) {
-                    const args = argsStr.split(',').map(s => s.trim());
-                    if (args.length > 0 && !args[0].includes(':')) {
-                        templateId = args.shift() || null;
-                    }
-                    args.forEach(arg => {
-                        const [k, ...vParts] = arg.split(':');
-                        if (k) {
-                            const rawVal = vParts.join(':').trim().replace(/^['"]|['"]$/g, "");
-                            props[k.trim()] = isNaN(Number(rawVal)) || rawVal === "" ? rawVal : Number(rawVal);
-                        }
-                    });
-                }
-
-                if (ctx.createNewQuality) {
-                    ctx.createNewQuality(newId, finalVal, templateId, props);
-                } else {
-                    createNewQuality(ctx, newId, finalVal, templateId, props);
-                }
-            }
-        }
-        else if (command.startsWith('%equip')) {
-            // %equip[item_id; slot] — slot is optional and defaults to the item's
-            // first authored category. Explicit story effects replace the slot.
-            const equipMatch = command.match(/^%equip\[([^\]]+)\]$/);
-            if (equipMatch) {
-                const [rawItem, rawSlot] = equipMatch[1].split(';').map(part => part.trim());
-                const result = equipItem(ctx, rawItem, rawSlot || undefined);
-                if (result.ok) {
-                    ctx.executedEffectsLog.push(`[EXECUTE] Equip: ${rawItem} -> ${result.slot}`);
-                } else {
-                    ctx.errors.push(result.error || 'Equip failed.');
-                    ctx.executedEffectsLog.push(`[ERROR] Equip: ${result.error}`);
-                }
-            } else {
-                ctx.errors.push('Malformed equip macro. Use %equip[item; slot].');
-            }
-        }
-        else if (command.startsWith('%unequip')) {
-            // %unequip[slot_name] — clears all equipment slots matching the given category/slot name.
-            // Matches the exact slot (e.g. "main_hand") and any numbered variants (e.g. "ring", "ring_2", "ring_3").
-            const unequipMatch = command.match(/^%unequip\[([^\]]+)\]$/);
-            if (unequipMatch) {
-                const rawSlot = ctx.evaluateText(unequipMatch[1].trim()).trim();
-                let cleared = 0;
-                for (const slotKey of Object.keys(ctx.equipment)) {
-                    if (slotKey === rawSlot || slotKey.startsWith(rawSlot + '_')) {
-                        ctx.equipment[slotKey] = null;
-                        cleared++;
-                    }
-                }
-                ctx.executedEffectsLog.push(`[EXECUTE] Unequip: ${rawSlot} (${cleared} slot(s) cleared)`);
-            }
-        }
-        else {
-            // Regex captures the Left-Hand Side (rawLhs) of the assignment, optional metadata (metaStr), the operator (op), and the Right-Hand Side (valStr).
-            const assignMatch = command.match(/^(.+?)(?:\s*\[(.*?)\])?\s*(\+\+|--|[\+\-\*\/%]=|=)\s*([\s\S]*)$/);
-
-            if (assignMatch) {
-                const [, rawLhs, metaStr, op, valStr] = assignMatch;
-                let qid = rawLhs.trim();
-                const intrinsic = qid.startsWith('$$') ? SCOPED_REFERENCE.exec(qid) : null;
-                if (qid.startsWith('$$') && (!intrinsic || intrinsic[3] || !['account', 'world'].includes(intrinsic[1]))) {
-                    ctx.errors.push(`Invalid scoped effect destination '${qid}'.`);
-                    continue;
-                }
-                if (intrinsic?.[1] === 'world') qid = `world.${intrinsic[2]}`;
-
-                // Since we're already parsing effects, we can assume aliases and special prefixes. This also covers dynamic quality IDs, 
-                // and means we don't need to resolve them here. This also covers an ID already starting without a special char, like from the %pick macro.
-                if (['$', '@', '#'].includes(qid.charAt(0))) {
-                    if (qid.startsWith('@')) {
-                        qid = ctx.tempAliases[qid.substring(1)] || qid.substring(1);
-                    } else {
-                        qid = qid.substring(1);
-                    }
-                }
-                
-                // If no sigil is used, or when it is stripped, we use this as the quality ID (qid).
-                // This string becomes the target ID for changeQuality, which will handle the right-hand side evaluation.
-
-                // Parse metadata if present
-                const metadata: { desc?: string; source?: string; hidden?: boolean } = {};
-                if (metaStr) {
-                    const metaParts = metaStr.split(',');
-                    for (const part of metaParts) {
-                        const [k, ...v] = part.split(':');
-                        const key = k.trim().toLowerCase();
-                        const val = v.join(':').trim();
-                        if (key === 'desc') metadata.desc = val;
-                        if (key === 'source') metadata.source = val;
-                        if (key === 'hidden') metadata.hidden = true;
-                    }
-                }
-
-                // Determine the value to apply (val), if applicable.
-                // Can be a number or string. For ++/--, val is not needed, 
-                // as the operation implies a change of 1 to be handled in changeQuality.
-                let val: string | number = 0;
-                if (op !== '++' && op !== '--') {
-                    const rawValue = valStr.trim();
-                    const evaluated = rawValue.startsWith('$$') ? ctx.evaluateText(`{${rawValue}}`) : rawValue;
-                    if (evaluated !== '' && !isNaN(Number(evaluated))) {
-                        val = Number(evaluated);
-                    } else {
-                        val = evaluated.replace(/^['"]|['"]$/g, "");
-                    }
-                }
-
-                // Call changeQuality with the parsed parameters, qid, op, val, and metadata.
-                if (intrinsic?.[1] === 'account') {
-                    ctx.awardAccountQuality(intrinsic[2], op, val);
-                } else if (qid && qid !== "nothing" && qid !== "undefined") {
-                    changeQuality(ctx, qid, op, val, metadata);
-                }
-            }
-        }
-        if (ctx.errors.length > prevErrorCount) {
-            const lastIdx = ctx.errors.length - 1;
-            ctx.errors[lastIdx] = `${ctx.errors[lastIdx]} \n>> Context: "${command}"`;
+        const effect = parseEffectCommand(command);
+        if (effect.kind === 'assign' && !executeAssignment(ctx, effect)) continue;
+        if (effect.kind !== 'assign') executeCommand(ctx, effect);
+        if (ctx.errors.length > previousErrors) {
+            const index = ctx.errors.length - 1;
+            ctx.errors[index] = `${ctx.errors[index]} \n>> Context: "${command}"`;
         }
     }
+}
+
+/** Dispatch a parsed command to the appropriate engine operation. */
+function executeCommand(ctx: EngineContext, effect: Exclude<Command, { kind: 'assign' }>): void {
+    switch (effect.kind) {
+        case 'timer':
+            ctx.executedEffectsLog.push(`[EXECUTE] Timer: ${effect.name}`);
+            parseAndQueueTimerInstruction(ctx, effect.name, effect.args);
+            return;
+        case 'batch': {
+            const value = coerceNumber(effect.value);
+            ctx.executedEffectsLog.push(`[EXECUTE] Batch: Category[${effect.category}] ${effect.operator} ${value}`);
+            batchChangeQuality(ctx, effect.category, effect.operator, value, effect.filter);
+            return;
+        }
+        case 'collection': return executeCollection(ctx, effect);
+        case 'new': return executeNew(ctx, effect);
+        case 'equip': return executeEquip(ctx, effect.args);
+        case 'unequip': return executeUnequip(ctx, effect.args);
+        case 'invalid-equip':
+            ctx.errors.push('Malformed equip macro. Use %equip[item; slot].');
+            return;
+        case 'ignored': return;
+    }
+}
+
+/** Apply an authored collection update with its original selection and draw order. */
+function executeCollection(ctx: EngineContext, effect: Extract<Command, { kind: 'collection' }>): void {
+    const args = effect.args.split(';').map(part => part.trim());
+    const value = ctx.evaluateText(effect.value);
+    const { category, count, filter } = parseCollectionArgs(args, effect.name, text => ctx.evaluateText(text));
+    const candidates = getCandidateIds(
+        category, filter, ctx.qualities, ctx.worldContent.qualities, ctx.resolutionRoll,
+        ctx.tempAliases, ctx.errors, undefined, 0, text => ctx.evaluateText(text || ''),
+    );
+    if (!candidates.length) {
+        ctx.executedEffectsLog.push(`[EXECUTE] ${effect.name} [${category}]: No candidates found.`);
+        return;
+    }
+    const selected = effect.name === 'roll'
+        ? rollCandidates(ctx, candidates, count)
+        : candidates.sort(() => 0.5 - Math.random()).slice(0, count);
+    ctx.executedEffectsLog.push(`[EXECUTE] ${effect.name} [${category}] (${selected.length}) ${effect.operator} ${value}`);
+    for (const id of selected) changeQuality(ctx, id, effect.operator, coerceNumber(value), {});
+}
+
+/** Draw with replacement from up to 100 tickets per eligible quality. */
+function rollCandidates(ctx: EngineContext, candidates: string[], count: number): string[] {
+    const pool: string[] = [];
+    for (const id of candidates) {
+        const quality = ctx.qualities[id];
+        if (quality && 'level' in quality) {
+            const tickets = Math.min(quality.level, 100);
+            for (let ticket = 0; ticket < tickets; ticket++) pool.push(id);
+        }
+    }
+    const selected: string[] = [];
+    if (pool.length) {
+        for (let draw = 0; draw < count; draw++) selected.push(pool[Math.floor(Math.random() * pool.length)]);
+    }
+    return selected;
+}
+
+/** Preserve the legacy numeric coercion for collection values. */
+function coerceNumber(value: string): string | number {
+    return isNaN(Number(value)) ? value : Number(value);
+}
+
+/** Interpret the optional template and property overrides for a dynamic quality. */
+function executeNew(ctx: EngineContext, effect: Extract<Command, { kind: 'new' }>): void {
+    const id = effect.id.trim();
+    const value = effect.value ? assignmentValue(effect.value.trim()) : 1;
+    ctx.executedEffectsLog.push(`[EXECUTE] New: ${id} = ${value}`);
+    const args = effect.args ? effect.args.split(',').map(part => part.trim()) : [];
+    const template = args.length && !args[0].includes(':') ? args.shift() || null : null;
+    const props: Record<string, string | number> = {};
+    for (const arg of args) {
+        const [key, ...parts] = arg.split(':');
+        if (key) {
+            const value = parts.join(':').trim().replace(/^['"]|['"]$/g, '');
+            props[key.trim()] = value === '' ? value : coerceNumber(value);
+        }
+    }
+    if (ctx.createNewQuality) ctx.createNewQuality(id, value, template, props);
+    else createNewQuality(ctx, id, value, template, props);
+}
+
+/** Equip the named item, retaining the existing error and trace messages. */
+function executeEquip(ctx: EngineContext, args: string): void {
+    const [item, slot] = args.split(';').map(part => part.trim());
+    const result = equipItem(ctx, item, slot || undefined);
+    if (result.ok) ctx.executedEffectsLog.push(`[EXECUTE] Equip: ${item} -> ${result.slot}`);
+    else {
+        ctx.errors.push(result.error || 'Equip failed.');
+        ctx.executedEffectsLog.push(`[ERROR] Equip: ${result.error}`);
+    }
+}
+
+/** Clear an exact slot and its numbered variants. */
+function executeUnequip(ctx: EngineContext, args: string): void {
+    const slot = ctx.evaluateText(args.trim()).trim();
+    let cleared = 0;
+    for (const key of Object.keys(ctx.equipment)) {
+        if (key === slot || key.startsWith(slot + '_')) {
+            ctx.equipment[key] = null;
+            cleared++;
+        }
+    }
+    ctx.executedEffectsLog.push(`[EXECUTE] Unequip: ${slot} (${cleared} slot(s) cleared)`);
+}
+
+/** Read the metadata accepted by the existing quality change operation. */
+function assignmentMetadata(source: string | undefined): { desc?: string; source?: string; hidden?: boolean } {
+    const metadata: { desc?: string; source?: string; hidden?: boolean } = {};
+    for (const part of source?.split(',') ?? []) {
+        const [key, ...values] = part.split(':');
+        switch (key.trim().toLowerCase()) {
+            case 'desc': metadata.desc = values.join(':').trim(); break;
+            case 'source': metadata.source = values.join(':').trim(); break;
+            case 'hidden': metadata.hidden = true; break;
+        }
+    }
+    return metadata;
+}
+
+/** Coerce nonblank numbers and remove legacy wrapping quotes from text. */
+function assignmentValue(source: string): string | number {
+    const number = Number(source);
+    return Number.isNaN(number) || !source.trim() ? source.replace(/^['"]|['"]$/g, '') : number;
+}
+
+/** Resolve an assignment target and apply the existing quality mutation. */
+function executeAssignment(ctx: EngineContext, effect: Extract<Command, { kind: 'assign' }>): boolean {
+    let id = effect.target.trim();
+    const intrinsic = id.startsWith('$$') ? SCOPED_REFERENCE.exec(id) : null;
+    if (id.startsWith('$$') && (!intrinsic || intrinsic[3] || !['account', 'world'].includes(intrinsic[1]))) {
+        ctx.errors.push(`Invalid scoped effect destination '${id}'.`);
+        return false;
+    }
+    if (intrinsic?.[1] === 'world') id = `world.${intrinsic[2]}`;
+    if (id.startsWith('@')) id = ctx.tempAliases[id.slice(1)] || id.slice(1);
+    else if (id.startsWith('$') || id.startsWith('#')) id = id.slice(1);
+
+    const raw = effect.value.trim();
+    const value = effect.operator === '++' || effect.operator === '--' ? 0
+        : assignmentValue(raw.startsWith('$$') ? ctx.evaluateText(`{${raw}}`) : raw);
+    if (intrinsic?.[1] === 'account') {
+        ctx.awardAccountQuality(intrinsic[2], effect.operator, value);
+    } else if (id && id !== 'nothing' && id !== 'undefined') {
+        changeQuality(ctx, id, effect.operator, value, assignmentMetadata(effect.metadata));
+    }
+    return true;
 }

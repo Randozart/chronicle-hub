@@ -1,0 +1,21 @@
+name: ScribeScript compatibility
+
+on:
+  pull_request:
+  push:
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:scribescript
+      - run: npm run verify:scribescript -- --self-test
