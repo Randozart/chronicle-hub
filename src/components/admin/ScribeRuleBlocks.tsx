@@ -35,7 +35,7 @@ function ExpressionFields({ source, span, patch, mode, qualityOptions }: {
     if (!match) {
         return <label className={styles.field}>{mode === 'condition' ? 'Check expression' : 'Command source'}
             <textarea rows={2} defaultValue={fragment} key={fragment} onBlur={event => {
-                if (event.target.value !== fragment) patch(span, event.target.value);
+                if (event.target.value !== fragment.replace(/\r\n?/g, '\n')) patch(span, event.target.value);
             }} />
         </label>;
     }
@@ -86,7 +86,7 @@ function GateCard({ source, node, change, results, defaultCheck, qualityOptions,
     }
     const nested = node.kind === 'not';
     const list = node.kind === 'and' || node.kind === 'or' || node.kind === 'implicit';
-    const title = node.kind === 'not' ? 'Not' : node.kind === 'or' ? 'Any' : list ? 'All' : node.kind === 'depth-limit' ? 'Source fragment' : 'Check';
+    const title = node.kind === 'not' ? 'Not' : node.kind === 'or' ? 'Any' : list ? 'All' : 'Check';
     const delimiter = node.kind === 'or' ? '||' : node.kind === 'implicit' ? ',' : '&&';
     const childProps = { source, change, results, defaultCheck, qualityOptions };
 
@@ -121,7 +121,7 @@ function GateCard({ source, node, change, results, defaultCheck, qualityOptions,
             </div>}
         </>}
         {!list && !nested && <ExpressionFields source={source} span={span} patch={patch} mode="condition" qualityOptions={qualityOptions} />}
-        {!list && canNest && node.kind !== 'depth-limit' && !!fragment && <div className={styles.row}>
+        {!list && canNest && !!fragment && <div className={styles.row}>
             {button('Add All group', () => patch(span, `((${fragment}) && ${defaultCheck})`))}
             {button('Add Any group', () => patch(span, `((${fragment}) || ${defaultCheck})`))}
             {node.kind !== 'not' && button('Negate', () => patch(span, `!(${fragment})`))}
