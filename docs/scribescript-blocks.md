@@ -1,25 +1,19 @@
 # ScribeScript Blocks in ChronicleHub
 
-## Author workflow
+Creator Studio offers **Source** and **Blocks** on supported storylet and option fields. Both views edit the same saved string. Switching views preserves source byte for byte. Block edits replace the selected source span, and structural edits can also change the separators or parentheses needed for that operation. Source and the Scribe Assistant remain available.
 
-Add Source and Blocks views to storylet Main Text. Source keeps the current editor and Scribe Assistant. Blocks shows prose with clickable inline expressions. An author can inspect a lookup, edit an individual conditional branch, or insert a lookup with the assistant.
+## Editing
 
-For Concrete Requiem’s `{${$target_suspect}.index}`, the author can enter a preview state with `target_suspect` set to `s8` and the target's index set to 8. The engine trace shows the inner lookup returning `s8` before the outer lookup reads its index.
+- **Text** shows prose with clickable inline expressions. Edit the quality or property of a lookup, edit and reorder conditional branches, or open a source fragment for advanced expressions. Continue editing prose in Source. For Concrete Requiem’s `{${$target_suspect}.index}`, previewing with `target_suspect` set to `s8` shows the inner lookup resolving before the outer lookup reads its index.
+- **Conditions** show nested All, Any and Not blocks. Edit a comparison, add a check, change group logic or remove a check. Legacy top-level comma conditions appear as All. Preview shows which checks passed, failed or were skipped during short-circuit evaluation.
+- **Effects** show commands in execution order. Edit common assignments and increments in fields, edit other commands as source, and move commands with the up and down buttons. Preview shows state changes, errors, and an expandable trace for each top-level command, including the work done by any commands it generates.
 
-## Source and preview contracts
+Incomplete or unfamiliar syntax remains editable as source. In the text editor, conditionals with nested expansions stay in Source fragments because those expansions can produce delimiters at runtime.
 
-The saved field is the original ScribeScript string. Opening or closing Blocks leaves it byte-for-byte intact. A block edit splices only its source span. Unrecognized or incomplete syntax remains editable as a source fragment. The first prototype uses click-to-edit and keeps prose editing in Source.
+## Preview state
 
-Preview uses the actual text evaluator with an author-supplied throwaway state. It shows a selected fragment’s result and trace. A fragment preview starts without aliases from preceding fragments, so full-field preview is available for dependencies on surrounding text. The trace distinguishes expansion order from the conditional branch selected for visible output.
+Each run uses a disposable game engine. Character qualities accept numbers, strings or objects such as `{"level":4,"index":8}`. Additional state can supply `world`, `target`, `targetName`, `account`, `equipment`, and `roll`. Effects can also preview terminal account awards with `"ending":true` and an initial account balance for each award ID. The roll defaults to 50. Random selections that make their own draws can still vary across runs.
 
-## Prototype acceptance
+A selected text fragment starts without aliases created by nearby fragments. Preview the full field when an expression depends on earlier text. Effect steps share one engine and therefore see earlier writes within the same preview. Preview state is local to the field and the current editing session.
 
-1. Open a professional testimony and locate a nested target reference.
-2. Run the same fragment with two different preview states and see the resulting name or index.
-3. Edit a conditional branch and verify the rest of the source stays byte-for-byte intact.
-4. Insert a lookup with the assistant and inspect it in Blocks.
-5. Keep unfamiliar syntax and incomplete input recoverable through a source fragment or the full Source view.
-
-## Follow-on slices
-
-Extend visual editing to visibility and unlock rules with nested All, Any, and Not groups. Use the actual condition evaluator to show passed, failed, and skipped checks. Add ordered effects and disposable before/after state previews after that. Evaluate drag-and-drop when there are branches or commands to reorder. Importing a copy of a playtest state can follow the initial manual preview inputs.
+Keyboard-accessible buttons support reordering. Drag-and-drop and importing a saved playtest state are follow-on ideas.

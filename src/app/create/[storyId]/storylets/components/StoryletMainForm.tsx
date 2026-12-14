@@ -187,13 +187,13 @@ export default function StoryletMainForm({ initialData, onSave, onDelete, onDupl
                     </div>
                 </div>
 
-                <SmartArea label="Teaser Text" value={form.short || ''} onChange={v => handleChange('short', v)} storyId={storyId} minHeight="60px" qualityDefs={qualityDefs} />
+                <SmartArea enableBlocks label="Teaser Text" value={form.short || ''} onChange={v => handleChange('short', v)} storyId={storyId} minHeight="60px" qualityDefs={qualityDefs} />
 
                 <div className="admin-panel-box" style={{ marginTop: '1rem' }}>
                     <label className="special-label" style={{ color: 'var(--tool-accent)', marginBottom: '0.5rem' }}>Requirements</label>
                     <div className="form-row">
                         <div style={{ flex: 1 }}>
-                            <SmartArea 
+                            <SmartArea enableBlocks
                                 label="Requirement for Visibility" 
                                 subLabel="Condition to unlock this Storylet. Leave blank for always visible." 
                                 value={form.visible_if || ''} 
@@ -205,7 +205,7 @@ export default function StoryletMainForm({ initialData, onSave, onDelete, onDupl
                             />
                         </div>
                         <div style={{ flex: 1 }}>
-                            <SmartArea 
+                            <SmartArea enableBlocks
                                 label="Requirement for Selectability" 
                                 subLabel="Condition to enable interaction. Leave blank for always selectable." 
                                 value={form.unlock_if || ''} 
@@ -218,7 +218,7 @@ export default function StoryletMainForm({ initialData, onSave, onDelete, onDupl
                         </div>
                     </div>
                     {form.unlock_if && (
-                        <SmartArea
+                        <SmartArea enableBlocks
                             label="Lock Message"
                             subLabel="Shown on the Actions card while it is locked. Leave blank for an explanation based on the requirement."
                             value={form.lock_message || ''}
@@ -232,7 +232,7 @@ export default function StoryletMainForm({ initialData, onSave, onDelete, onDupl
                 <div style={{ marginTop: '1rem' }}>
                     <SmartArea enableBlocks label="Main Text" value={form.text} onChange={v => handleChange('text', v)} storyId={storyId} minHeight="200px" qualityDefs={qualityDefs} />
                 </div>
-                <SmartArea 
+                <SmartArea enableBlocks
                     label="Instruction Text (Meta)"
                     subLabel="Italic text below the body."
                     value={form.metatext || ''} 
@@ -254,7 +254,7 @@ export default function StoryletMainForm({ initialData, onSave, onDelete, onDupl
                         </label>
                     </div>
                     {form.autofire_if !== undefined && (
-                        <SmartArea 
+                        <SmartArea enableBlocks
                             label="Condition" 
                             value={form.autofire_if} 
                             onChange={v => handleChange('autofire_if', v)} 

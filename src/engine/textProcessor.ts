@@ -8,7 +8,7 @@ export { sanitizeScribeScript } from './scribescript/utils';
 import { PlayerQualities, QualityDefinition, QualityState, QualityType } from './models';
 import { SCOPED_REFERENCE, SCOPED_TOKEN, type ScribeScopes } from './scribescript/scopes';
 import { ScribeEvaluator } from './scribescript/types';
-import { evaluateConditionTree, parseCondition } from './scribescript/boolean';
+import { evaluateConditionTree, parseCondition, type ConditionObserver } from './scribescript/boolean';
 
 export type TraceLogger = (message: string, depth: number, type?: 'INFO' | 'SUCCESS' | 'WARN' | 'ERROR') => void;
 
@@ -616,12 +616,14 @@ export function evaluateCondition(
     errors?: string[],
     logger?: TraceLogger,      
     depth: number = 0,
-    scopes?: ScribeScopes
+    scopes?: ScribeScopes,
+    observe?: ConditionObserver
 ): boolean {
     if (!expression) return true;
     try {
         return evaluateConditionTree(expression, parseCondition(expression), text =>
             evaluateConditionLeaf(text, qualities, defs, self, resolutionRoll, aliases, errors, logger, depth, scopes),
+            observe,
         );
     } catch (error) {
         if (errors) errors.push(`Condition Error "${expression}": ${error instanceof Error ? error.message : String(error)}`);

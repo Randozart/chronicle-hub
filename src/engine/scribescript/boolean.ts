@@ -3,7 +3,7 @@ interface Span {
     end: number;
 }
 
-type Condition = Span & (
+export type Condition = Span & (
     | { kind: 'leaf' | 'depth-limit' }
     | { kind: 'not' | 'group'; child: Condition }
     | { kind: 'and' | 'or'; children: Condition[] }
@@ -76,9 +76,38 @@ export function parseCondition(source: string): Condition {
     return parse({ start: 0, end: source.length }, 0);
 }
 
+export type ConditionObserver = (node: Condition, passed: boolean) => void;
+
+/** Locate the legacy implicit-AND separators used by GameEngine. */
+export function splitConditionSpans(source: string): Span[] {
+    const parts: Span[] = [];
+    let start = 0;
+    let depth = 0;
+    let quote = '';
+    for (let i = 0; i < source.length; i++) {
+        const char = source[i];
+        if (quote) {
+            if (char === quote) quote = '';
+        } else if (char === '"' || char === "'") quote = char;
+        else if (char === '{' || char === '[') depth++;
+        else if (char === '}' || char === ']') depth = Math.max(0, depth - 1);
+        else if (char === ',' && !depth) {
+            parts.push({ start, end: i });
+            start = i + 1;
+        }
+    }
+    if (source.slice(start).trim()) parts.push({ start, end: source.length });
+    return parts;
+}
+
 /** Evaluate reached branches, enforcing depth limits only where they are encountered. */
-export function evaluateConditionTree(source: string, tree: Condition, leaf: (text: string) => boolean): boolean {
+export function evaluateConditionTree(source: string, tree: Condition, leaf: (text: string) => boolean, observe?: ConditionObserver): boolean {
     const evaluate = (node: Condition): boolean => {
+        const passed = visit(node);
+        observe?.(node, passed);
+        return passed;
+    };
+    const visit = (node: Condition): boolean => {
         switch (node.kind) {
             case 'depth-limit': throw new RangeError(`Boolean nesting exceeds 256 at offset ${node.start}`);
             case 'leaf': return leaf(source.slice(node.start, node.end));

@@ -3,6 +3,11 @@ import { sanitizeScribeScript } from './utils';
 /** Read effect statements in order, preserving the legacy quote and grouping rules. */
 export function* parseEffectList(source: string): Generator<string> {
     const text = sanitizeScribeScript(source).replace(/\n/g, ' ');
+    for (const { start, end } of scanEffectSpans(text)) yield text.slice(start, end).trim();
+}
+
+/** Find statement spans in normalized runtime input or comment-free editor source. */
+export function* scanEffectSpans(text: string): Generator<{ start: number; end: number }> {
     let start = 0;
     let brackets = 0;
     let braces = 0;
@@ -19,13 +24,11 @@ export function* parseEffectList(source: string): Generator<string> {
         else if (char === '{') braces++;
         else if (char === '}') braces = Math.max(0, braces - 1);
         else if (char === ',' && brackets === 0 && braces === 0) {
-            const statement = text.slice(start, cursor).trim();
-            if (statement) yield statement;
+            if (text.slice(start, cursor).trim()) yield { start, end: cursor };
             start = cursor + 1;
         }
     }
-    const last = text.slice(start).trim();
-    if (last) yield last;
+    if (text.slice(start).trim()) yield { start, end: text.length };
 }
 
 type Effect =

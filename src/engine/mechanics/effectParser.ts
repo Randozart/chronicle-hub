@@ -9,15 +9,18 @@ import { EngineContext } from './types';
 type Command = ReturnType<typeof parseEffectCommand>;
 
 /** Execute statements in order, inserting generated commands before the next sibling. */
-export function parseAndApplyEffects(ctx: EngineContext, source: string): void {
+export function parseAndApplyEffects(ctx: EngineContext, source: string, afterStep?: (command: string) => void): void {
     const lists = [parseEffectList(source)];
+    let topLevelCommand: string | undefined;
     while (lists.length) {
+        if (afterStep && lists.length === 1 && topLevelCommand !== undefined) afterStep(topLevelCommand);
         const next = lists[lists.length - 1].next();
         if (next.done) {
             lists.pop();
             continue;
         }
         let command = next.value;
+        if (afterStep && lists.length === 1) topLevelCommand = command;
         ctx.executedEffectsLog.push(`[RESOLVING] ${command.substring(0, 50)}${command.length > 50 ? '...' : ''}`);
         const previousErrors = ctx.errors.length;
         if (command.includes('{')) {

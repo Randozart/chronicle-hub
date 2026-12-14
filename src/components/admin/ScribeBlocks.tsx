@@ -1,8 +1,10 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
-import { QualityType, type PlayerQualities, type QualityDefinition } from '@/engine/models';
-import { evaluateText } from '@/engine/textProcessor';
+import type { QualityDefinition } from '@/engine/models';
+import { createPreviewEngine } from './scribePreviewState';
+import ScribeRuleBlocks from './ScribeRuleBlocks';
+import ScribePreviewInputs from './ScribePreviewInputs';
 import { editableArms, lookupParts, projectTextBlocks, replaceBlockSpan, type TextBlock } from '@/engine/scribescript/editorBlocks';
 import styles from './ScribeBlocks.module.css';
 
@@ -11,35 +13,11 @@ interface Props {
     onChange: (value: string) => void;
     qualityDefs: QualityDefinition[];
     insertedOffset: number | null;
+    mode?: 'text' | 'condition' | 'effect';
+    contextQualityId?: string;
 }
 
 const example = '{"target_suspect":"s8","s8":{"level":4,"index":8,"person_name":"Hao Yeung"}}';
-
-/** Convert explicitly entered values to disposable player qualities. */
-function previewQualities(source: string): PlayerQualities {
-    const values: unknown = JSON.parse(source);
-    if (!values || typeof values !== 'object' || Array.isArray(values)) {
-        throw new Error('Enter a JSON object with quality IDs as keys.');
-    }
-    const qualities: PlayerQualities = Object.create(null);
-    for (const [qualityId, value] of Object.entries(values)) {
-        if (typeof value === 'string') qualities[qualityId] = { qualityId, type: QualityType.String, stringValue: value };
-        else if (typeof value === 'number' && Number.isFinite(value)) {
-            qualities[qualityId] = { qualityId, type: QualityType.Counter, level: value };
-        } else if (value && typeof value === 'object' && !Array.isArray(value)) {
-            const { level = 0, ...properties } = value as Record<string, unknown>;
-            if (typeof level !== 'number' || !Number.isFinite(level) ||
-                Object.values(properties).some(prop => typeof prop !== 'string' && typeof prop !== 'number' && typeof prop !== 'boolean')) {
-                throw new Error(`Enter a numeric level and scalar properties for ${qualityId}.`);
-            }
-            qualities[qualityId] = {
-                qualityId, type: QualityType.Counter, level,
-                text_variants: properties as Record<string, string | number | boolean>,
-            };
-        } else throw new Error(`Enter a number, string, or properties for ${qualityId}.`);
-    }
-    return qualities;
-}
 
 function displayLabel(fragment: string, block: TextBlock) {
     if (block.kind === 'source') return 'Source fragment';
@@ -48,12 +26,17 @@ function displayLabel(fragment: string, block: TextBlock) {
     return property ? `Read ${property.slice(1)} from ${dynamic ? '$' : ''}${quality}` : `Read ${quality}`;
 }
 
-export default function ScribeBlocks({ value, onChange, qualityDefs, insertedOffset }: Props) {
+export default function ScribeBlocks({ mode = 'text', ...props }: Props) {
+    return mode === 'text' ? <TextBlocks {...props} /> : <ScribeRuleBlocks {...props} mode={mode} />;
+}
+
+function TextBlocks({ value, onChange, qualityDefs, insertedOffset, contextQualityId }: Props) {
     const qualityOptionsId = useId();
     const blocks = useMemo(() => projectTextBlocks(value), [value]);
     const [selected, setSelected] = useState<{ offset: number; insertion: number | null } | null>(null);
     const [inputs, setInputs] = useState('{}');
-    const [preview, setPreview] = useState<{ source: string; input: string; output: string; trace: string[]; errors: string[] }>();
+    const [scopes, setScopes] = useState('{}');
+    const [preview, setPreview] = useState<{ source: string; input: string; scopes: string; output: string; trace: string[]; errors: string[] }>();
     const offset = selected?.insertion === insertedOffset ? selected.offset : insertedOffset;
     const block = blocks.find(part => part.start === offset && part.kind !== 'prose');
     const fragment = block ? value.slice(block.start, block.end) : '';
@@ -66,13 +49,15 @@ export default function ScribeBlocks({ value, onChange, qualityDefs, insertedOff
         const errors: string[] = [];
         let output = '';
         try {
-            const defs = Object.fromEntries(qualityDefs.map(def => [def.id, def]));
-            output = evaluateText(source, previewQualities(inputs), defs, null, 50, {}, errors,
-                (message, depth) => trace.push(`${'  '.repeat(depth)}${message}`));
+            const engine = createPreviewEngine(inputs, qualityDefs, scopes);
+            engine._logger = message => trace.push(message);
+            const state = contextQualityId ? engine.getEffectiveQualitiesProxy()[contextQualityId] : undefined;
+            output = engine.evaluateText(source, state && contextQualityId ? { qid: contextQualityId, state } : undefined);
+            errors.push(...engine.errors);
         } catch (error) {
             errors.push(error instanceof Error ? error.message : String(error));
         }
-        setPreview({ source: value, input: inputs, output, trace, errors });
+        setPreview({ source: value, input: inputs, scopes, output, trace, errors });
     };
 
     return (
@@ -118,14 +103,56 @@ export default function ScribeBlocks({ value, onChange, qualityDefs, insertedOff
                                 .map(property => <option value={property} key={property}>{property.slice(1) || 'Value'}</option>)}
                         </select></label>
                     </div>}
-                    {arms.map((arm, index) => (
-                        <label key={index} className={styles.field}>
-                            <span>{arm.condition ? fragment.slice(arm.condition.start, arm.condition.end).trim() : 'Otherwise'}</span>
-                            <textarea value={fragment.slice(arm.body.start, arm.body.end)} rows={2}
-                                onChange={event => onChange(replaceBlockSpan(value,
-                                    { start: block.start + arm.body.start, end: block.start + arm.body.end }, event.target.value))} />
-                        </label>
-                    ))}
+                    {arms.length > 0 && <div className={styles.items}>
+                        {arms.map((arm, index) => {
+                            const local = (span: { start: number; end: number }) => ({
+                                start: block.start + span.start, end: block.start + span.end,
+                            });
+                            const edit = (span: { start: number; end: number }, text: string) =>
+                                onChange(replaceBlockSpan(value, local(span), text));
+                            const start = arm.condition?.start ?? arm.body.start;
+                            const next = arms[index + 1];
+                            const end = arm.body.end;
+                            return <section className={styles.rule} key={index}>
+                                <strong>{arm.condition ? `Branch ${index + 1}` : 'Otherwise'}</strong>
+                                {arm.condition && <label className={styles.field}>Condition
+                                    <input key={fragment.slice(arm.condition.start, arm.condition.end)}
+                                        defaultValue={fragment.slice(arm.condition.start, arm.condition.end)}
+                                        onBlur={event => {
+                                            if (arm.condition && event.target.value !== fragment.slice(arm.condition.start, arm.condition.end)) {
+                                                edit(arm.condition, event.target.value);
+                                            }
+                                        }} />
+                                </label>}
+                                <label className={styles.field}>Text
+                                    <textarea value={fragment.slice(arm.body.start, arm.body.end)} rows={2}
+                                        onChange={event => edit(arm.body, event.target.value)} />
+                                </label>
+                                <div className={styles.row}>
+                                    {index > 0 && !!arm.condition && <button className={styles.chip} type="button" onClick={() => {
+                                        const previous = arms[index - 1];
+                                        const previousStart = previous.condition?.start ?? previous.body.start;
+                                        edit({ start: previousStart, end }, fragment.slice(start, end) +
+                                            fragment.slice(previous.body.end, start) + fragment.slice(previousStart, previous.body.end));
+                                    }}>Move branch up</button>}
+                                    {(index > 0 || !!next?.condition) && <button className={styles.chip} type="button"
+                                        onClick={() => edit(next ? { start, end: end + 1 } : { start: start - 1, end }, '')}>Remove branch</button>}
+                                </div>
+                            </section>;
+                        })}
+                        <div className={styles.row}>
+                            <button type="button" className={styles.chip} onClick={() => {
+                                const last = arms[arms.length - 1];
+                                const offset = last.condition ? last.body.end : last.body.start;
+                                const text = last.condition ? ' | true : New text' : ' true : New text |';
+                                onChange(replaceBlockSpan(value, { start: block.start + offset, end: block.start + offset }, text));
+                            }}>Add branch</button>
+                            {arms[arms.length - 1].condition && <button type="button" className={styles.chip}
+                                onClick={() => onChange(replaceBlockSpan(value, { start: block.end - 1, end: block.end - 1 }, ' | Otherwise'))}>
+                                Add otherwise
+                            </button>}
+                        </div>
+                    </div>}
                     {block.kind === 'source' && (
                         <label className={styles.field}>Fragment source
                             <textarea value={fragment} rows={4} onChange={event => onChange(replaceBlockSpan(value, block, event.target.value))} />
@@ -143,15 +170,13 @@ export default function ScribeBlocks({ value, onChange, qualityDefs, insertedOff
 
             <fieldset className={styles.panel}>
                 <legend>Preview state</legend>
-                <label className={styles.field}>Character qualities as JSON
-                    <textarea value={inputs} placeholder={example} rows={2} onChange={event => setInputs(event.target.value)} />
-                </label>
+                <ScribePreviewInputs input={inputs} setInput={setInputs} scopes={scopes} setScopes={setScopes} example={example} />
                 <button type="button" className={styles.chip} onClick={() => setInputs(example)}>Use example state</button>
                 <div className={styles.row}>
                     <button type="button" className={styles.chip} onClick={() => run(value)}>Preview full text</button>
                     {block && <button type="button" className={styles.chip} onClick={() => run(fragment)}>Preview selected block</button>}
                 </div>
-                {preview && preview.source === value && preview.input === inputs && <div aria-live="polite">
+                {preview && preview.source === value && preview.input === inputs && preview.scopes === scopes && <div aria-live="polite">
                     <pre className={styles.source}>{preview.output || '(Empty)'}</pre>
                     {preview.errors.map((error, index) => <p role="alert" key={index}>{error}</p>)}
                     {preview.trace.length > 0 && <details open><summary>Evaluation trace</summary>
