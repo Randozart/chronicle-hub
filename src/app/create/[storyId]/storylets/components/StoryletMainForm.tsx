@@ -230,7 +230,7 @@ export default function StoryletMainForm({ initialData, onSave, onDelete, onDupl
                 </div>
 
                 <div style={{ marginTop: '1rem' }}>
-                    <SmartArea label="Main Text" value={form.text} onChange={v => handleChange('text', v)} storyId={storyId} minHeight="200px" qualityDefs={qualityDefs} />
+                    <SmartArea enableBlocks label="Main Text" value={form.text} onChange={v => handleChange('text', v)} storyId={storyId} minHeight="200px" qualityDefs={qualityDefs} />
                 </div>
                 <SmartArea 
                     label="Instruction Text (Meta)"

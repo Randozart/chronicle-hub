@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import ScribeBlocks from '@/components/admin/ScribeBlocks';
 import SparkleIcon from '@/components/icons/SparkleIcon';
 import ScribeAssistant from '@/components/admin/ScribeAssistant';
 import dynamic from 'next/dynamic';
@@ -34,14 +35,18 @@ interface Props {
     initialTab?: 'variable' | 'conditional' | 'challenge' | 'random' | 'effect' | 'timer';
     contextQualityId?: string;
     qualityDefs?: QualityDefinition[];
+    enableBlocks?: boolean;
     entityType?: 'location' | 'deck' | 'storylet' | 'quality' | 'market' | 'music';
 }
 
 export default function SmartArea({
     label, value, onChange, storyId, placeholder,
     minHeight = "38px", mode = 'text', subLabel, initialTab,
-    contextQualityId, qualityDefs = [], entityType
+    contextQualityId, qualityDefs = [], entityType, enableBlocks = false
 }: Props) {
+    const [showBlocks, setShowBlocks] = useState(false);
+    const [insertedOffset, setInsertedOffset] = useState<number | null>(null);
+    const sourceEditorRef = useRef<HTMLDivElement>(null);
     const [showAssistant, setShowAssistant] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
     const [showEntityPicker, setShowEntityPicker] = useState(false);
@@ -191,7 +196,13 @@ export default function SmartArea({
 
     const handleInsert = (text: string) => {
         const prefix = (value && value.length > 0 && !/\s$/.test(value)) ? " " : "";
-        onChange(value + prefix + text);
+        const editor = enableBlocks && !showBlocks ? sourceEditorRef.current?.querySelector('textarea') : null;
+        if (editor) {
+            onChange(value.slice(0, editor.selectionStart) + text + value.slice(editor.selectionEnd));
+        } else {
+            if (showBlocks) setInsertedOffset(value.length + prefix.length);
+            onChange(value + prefix + text);
+        }
     };
     const visualErrors = useMemo(() => errors.filter(e => e.severity !== 'info'), [errors]);
     const hasVisualErrors = visualErrors.length > 0;
@@ -208,7 +219,14 @@ export default function SmartArea({
                     </div>
                 ) : <div />}
                 
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginLeft: 'auto' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', marginLeft: 'auto' }}>
+                    {enableBlocks && <div role="group" aria-label="ScribeScript view" style={{ display: 'flex', gap: '0.2rem' }}>
+                        <button className="btn-secondary" type="button" aria-pressed={!showBlocks} onClick={() => setShowBlocks(false)}>Source</button>
+                        <button className="btn-secondary" type="button" aria-pressed={showBlocks} onClick={() => {
+                            setShowPreview(false);
+                            setShowBlocks(true);
+                        }}>Blocks</button>
+                    </div>}
                     {errors.length > 0 && (
                         <span style={{
                             color: hasVisualErrors ? 'var(--danger-color)' : 'var(--info-color)',
@@ -218,7 +236,7 @@ export default function SmartArea({
                             {hasVisualErrors ? `${visualErrors.length} Issue${visualErrors.length > 1 ? 's' : ''}` : 'Valid'}
                         </span>
                     )}
-                    <button
+                    {!showBlocks && <button
                         onClick={() => setShowPreview(!showPreview)}
                         style={{
                             background: showPreview ? 'var(--success-color)' : 'transparent',
@@ -231,7 +249,7 @@ export default function SmartArea({
                         title="Toggle Live Preview"
                     >
                         ▶
-                    </button>
+                    </button>}
 
                     {entityType && (
                         <button
@@ -374,16 +392,22 @@ export default function SmartArea({
                     background: 'var(--tool-bg-input)'
                 }}
             >
-                <ScribeEditor 
-                    value={value} 
-                    onChange={onChange} 
-                    minHeight={minHeight}
-                    placeholder={placeholder}
-                    language="scribescript"
-                    errors={errors}
-                    mode={mode} 
-                    showLineNumbers={hasVisualErrors} 
-                />
+                {showBlocks ? (
+                    <ScribeBlocks value={value} onChange={onChange} qualityDefs={qualityDefs} insertedOffset={insertedOffset} />
+                ) : (
+                    <div ref={sourceEditorRef}>
+                        <ScribeEditor
+                            value={value}
+                            onChange={onChange}
+                            minHeight={minHeight}
+                            placeholder={placeholder}
+                            language="scribescript"
+                            errors={errors}
+                            mode={mode}
+                            showLineNumbers={hasVisualErrors}
+                        />
+                    </div>
+                )}
             </div>
             
             {showPreview && (

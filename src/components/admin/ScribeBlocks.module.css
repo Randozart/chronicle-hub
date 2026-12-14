@@ -1,0 +1,52 @@
+.root {
+    display: grid;
+    gap: .75rem;
+    padding: .8rem;
+    color: var(--tool-text-main);
+    background: var(--tool-bg-code-editor);
+}
+
+.prose, .source {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.prose { line-height: 1.85; }
+
+.chip {
+    border: 1px solid var(--tool-border);
+    border-radius: .35rem;
+    background: var(--tool-bg-sidebar);
+    color: var(--tool-text-main);
+    padding: .22rem .55rem;
+    cursor: pointer;
+}
+
+.chip[aria-pressed='true'], .chip:hover {
+    border-color: var(--tool-accent);
+    background: var(--tool-accent-fade);
+}
+
+.panel {
+    display: grid;
+    gap: .55rem;
+    margin: 0;
+    min-width: 0;
+    border: 1px solid var(--tool-border);
+    border-radius: .4rem;
+    padding: .55rem .7rem .75rem;
+}
+
+.panel legend { font-weight: 600; padding: 0 .35rem; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.field { display: grid; gap: .25rem; }
+
+.field textarea, .row select, .row input {
+    background: var(--tool-bg-input);
+    border: 1px solid var(--tool-border);
+    border-radius: .25rem;
+    color: inherit;
+    padding: .35rem;
+}
+
+.source { display: block; margin: .45rem 0 0; font-size: .85rem; }
