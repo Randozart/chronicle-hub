@@ -155,3 +155,5 @@
 .rendered ol { list-style: decimal; }
 .rendered h2 { font-size: 1.3rem; font-weight: 650; }
 .rendered blockquote { border-inline-start: 2px solid var(--tool-border); padding-inline-start: .65rem; }
+
+.blockActions { display: flex; justify-content: flex-end; }

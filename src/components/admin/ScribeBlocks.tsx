@@ -35,6 +35,7 @@ export default function ScribeBlocks({ mode = 'text', ...props }: Props) {
 function TextBlocks({ value, onChange, qualityDefs, insertedOffset, contextQualityId }: Props) {
     const qualityOptionsId = useId();
     const proseEditor = useRef<HTMLTextAreaElement>(null);
+    const blockList = useRef<HTMLDivElement>(null);
     const blocks = useMemo(() => projectTextBlocks(value), [value]);
     const [selected, setSelected] = useState<{ offset: number; insertion: number | null } | null>(null);
     const [inputs, setInputs] = useState('{}');
@@ -48,10 +49,19 @@ function TextBlocks({ value, onChange, qualityDefs, insertedOffset, contextQuali
     const nested = block?.kind === 'source' ? projectTextBlocks(fragment.slice(1, -1)).filter(part => part.kind === 'lookup') : [];
 
     const selectBlock = (offset: number) => setSelected({ offset, insertion: insertedOffset });
-    const editProse = (offset: number) => {
-        selectBlock(offset);
-        requestAnimationFrame(() => proseEditor.current?.focus());
+    const closeBlock = () => {
+        selectBlock(-1);
+        blockList.current?.querySelector<HTMLButtonElement>(`[data-block-offset="${block?.start}"]`)?.focus();
     };
+    const toggleBlock = (part: TextBlock) => {
+        if (part === block) {
+            closeBlock();
+            return;
+        }
+        selectBlock(part.start);
+        if (part.kind === 'prose') requestAnimationFrame(() => proseEditor.current?.focus());
+    };
+    const closeButton = <button type="button" className={styles.chip} onClick={closeBlock}>Close block</button>;
     const add = (kind: 'paragraph' | 'lookup' | 'conditional' | 'script') => {
         const quality = qualityDefs.find(def => /^[A-Za-z0-9_]+$/.test(def.id))?.id ?? 'quality_id';
         const templates = {
@@ -105,16 +115,16 @@ function TextBlocks({ value, onChange, qualityDefs, insertedOffset, contextQuali
                 <button type="button" className={styles.chip} onClick={() => add('conditional')}>+ Conditional</button>
                 <button type="button" className={styles.chip} onClick={() => add('script')}>+ ScribeScript</button>
             </div>
-            <div className={styles.prose} aria-label="Storylet text blocks">
+            <div ref={blockList} className={styles.prose} aria-label="Storylet text blocks">
                 {blocks.map(part => {
                     const text = value.slice(part.start, part.end);
                     return part.kind === 'prose' ? (
-                        <button key={part.start} type="button" className={styles.proseBlock} aria-pressed={part === block}
-                            onClick={() => editProse(part.start)}>{text.trim() ? text : 'Space'}</button>
+                        <button key={part.start} type="button" className={styles.proseBlock} aria-pressed={part === block} data-block-offset={part.start}
+                            onClick={() => toggleBlock(part)}>{text.trim() ? text : 'Space'}</button>
                     ) : (
                         <button key={part.start} type="button" className={styles.chip} title={text}
-                            aria-pressed={part === block}
-                            onClick={() => selectBlock(part.start)}>
+                            aria-pressed={part === block} data-block-offset={part.start}
+                            onClick={() => toggleBlock(part)}>
                             {displayLabel(text, part)}
                         </button>
                     );
@@ -124,6 +134,7 @@ function TextBlocks({ value, onChange, qualityDefs, insertedOffset, contextQuali
 
             {block?.kind === 'prose' && <fieldset className={styles.panel}>
                 <legend>Edit prose</legend>
+                <div className={styles.blockActions}>{closeButton}</div>
                 <div className={styles.authorToolbar} role="group" aria-label="Markdown formatting">
                     {markdownFormats.map(format => <button key={format} type="button" className={styles.chip} onClick={() => {
                         const field = proseEditor.current;
@@ -151,6 +162,7 @@ function TextBlocks({ value, onChange, qualityDefs, insertedOffset, contextQuali
             {block && block.kind !== 'prose' && (
                 <fieldset className={styles.panel}>
                     <legend>{displayLabel(fragment, block)}</legend>
+                    <div className={styles.blockActions}>{closeButton}</div>
                     {lookup && <div className={styles.row}>
                         <label>Quality <input key={lookup.quality} list={qualityOptionsId} defaultValue={lookup.quality} onBlur={event => {
                             const quality = event.target.value;
