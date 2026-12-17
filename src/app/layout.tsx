@@ -10,8 +10,8 @@ export const metadata: Metadata = {
   description: "Create and play text-based RPGs",
   icons: {
     icon: [
-      { url: '/logo.svg', media: '(prefers-color-scheme: light)' },
-      { url: '/logo-w.svg', media: '(prefers-color-scheme: dark)' },
+      { url: '/logo.svg', type: 'image/svg+xml', media: '(prefers-color-scheme: light)' },
+      { url: '/logo-w.svg', type: 'image/svg+xml', media: '(prefers-color-scheme: dark)' },
     ],
     apple: '/logo.svg', 
   },

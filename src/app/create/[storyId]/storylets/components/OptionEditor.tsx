@@ -37,7 +37,7 @@ export default function OptionEditor({ data, onChange, onDelete, storyId, qualit
         <div className="space-y-4">
             <div className="form-row">
                 <div style={{ flex: 2 }}>
-                    <SmartArea label="Label" value={data.name} onChange={v => handleChange('name', v)} storyId={storyId} minHeight="38px" qualityDefs={qualityDefs} />
+                    <SmartArea enableBlocks label="Label" value={data.name} onChange={v => handleChange('name', v)} storyId={storyId} minHeight="38px" qualityDefs={qualityDefs} />
                 </div>
                 <div className="form-group" style={{ flex: 1 }}>
                     <SmartArea 
@@ -69,10 +69,10 @@ export default function OptionEditor({ data, onChange, onDelete, storyId, qualit
             />
             <div className="form-row">
                 <div style={{ flex: 1 }}>
-                     <SmartArea label="Teaser (Option Card)" subLabel="Description shown on the button." value={data.short || ''} onChange={v => handleChange('short', v)} storyId={storyId} minHeight="60px" qualityDefs={qualityDefs} />
+                     <SmartArea enableBlocks label="Teaser (Option Card)" subLabel="Description shown on the button." value={data.short || ''} onChange={v => handleChange('short', v)} storyId={storyId} minHeight="60px" qualityDefs={qualityDefs} />
                 </div>
                 <div style={{ flex: 1 }}>
-                     <SmartArea label="Teaser Instructions (Meta)" subLabel="Italic text on the button." value={data.meta || ''} onChange={v => handleChange('meta', v)} storyId={storyId} minHeight="60px" qualityDefs={qualityDefs} />
+                     <SmartArea enableBlocks label="Teaser Instructions (Meta)" subLabel="Italic text on the button." value={data.meta || ''} onChange={v => handleChange('meta', v)} storyId={storyId} minHeight="60px" qualityDefs={qualityDefs} />
                 </div>
             </div>
             <div className="special-field-group" style={{ borderColor: 'var(--tool-accent-mauve)' }}>
@@ -143,7 +143,7 @@ export default function OptionEditor({ data, onChange, onDelete, storyId, qualit
                                 desc="No consent needed — gifts, ambient acts. Applies on their next visit."
                             />
                         </div>
-                        <SmartArea
+                        <SmartArea enableBlocks
                             label="Target Sees"
                             subLabel="Story delivered to the other player. Supports $target.name and $target.quality."
                             value={data.target_text || ''}
@@ -172,7 +172,7 @@ export default function OptionEditor({ data, onChange, onDelete, storyId, qualit
             <div className="admin-panel-box">
                 <div className="form-row">
                     <div style={{ flex: 1 }}>
-                        <SmartArea 
+                        <SmartArea enableBlocks
                             label="Requirement for Visibility" 
                             value={data.visible_if || ''} 
                             onChange={v => handleChange('visible_if', v)} 
@@ -183,7 +183,7 @@ export default function OptionEditor({ data, onChange, onDelete, storyId, qualit
                         />
                     </div>
                     <div style={{ flex: 1 }}>
-                        <SmartArea 
+                        <SmartArea enableBlocks
                             label="Requirement for Selectability" 
                             value={data.unlock_if || ''} 
                             onChange={v => handleChange('unlock_if', v)} 
@@ -197,7 +197,7 @@ export default function OptionEditor({ data, onChange, onDelete, storyId, qualit
 
                 {/* Custom Lock Message & Preview */}
                 <div style={{ marginTop: '1rem', borderTop: '1px dashed var(--tool-border)', paddingTop: '1rem' }}>
-                    <SmartArea 
+                    <SmartArea enableBlocks
                         label="Custom Lock Message" 
                         subLabel="Override the default requirement text. Supports {ScribeScript}."
                         value={(data as any).lock_message || ''} 
@@ -503,7 +503,7 @@ function OutcomeColumn({ title, color, data, prefix, onChange, storyId, qualityD
                 {title}
             </h4>
             
-            <SmartArea 
+            <SmartArea enableBlocks
                 label="Resolution Body" 
                 value={data[`${prefix}_long`] || ''} 
                 onChange={v => onChange(`${prefix}_long`, v)} 
@@ -514,7 +514,7 @@ function OutcomeColumn({ title, color, data, prefix, onChange, storyId, qualityD
             />
 
             <div style={{ marginTop: '0.5rem' }}>
-                <SmartArea 
+                <SmartArea enableBlocks
                     label="Resolution Instructions (Meta)" 
                     value={data[`${prefix}_meta`] || ''} 
                     onChange={v => onChange(`${prefix}_meta`, v)} 
@@ -526,12 +526,12 @@ function OutcomeColumn({ title, color, data, prefix, onChange, storyId, qualityD
             </div>
             
             <div style={{ marginTop: '0.5rem' }}>
-                <SmartArea label="Changes" value={data[`${prefix}_quality_change`] || ''} onChange={v => onChange(`${prefix}_quality_change`, v)} storyId={storyId} mode="effect" qualityDefs={qualityDefs} />
+                <SmartArea enableBlocks label="Changes" value={data[`${prefix}_quality_change`] || ''} onChange={v => onChange(`${prefix}_quality_change`, v)} storyId={storyId} mode="effect" qualityDefs={qualityDefs} />
             </div>
 
             {data.social && (
                 <div style={{ marginTop: '0.5rem' }}>
-                    <SmartArea
+                    <SmartArea enableBlocks
                         label="Their Changes"
                         subLabel="Applied to your target when they accept. Supports $target.quality reads."
                         value={data[`${prefix}_target_quality_change`] || ''}

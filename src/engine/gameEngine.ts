@@ -9,6 +9,7 @@ import {
     evaluateText as evaluateScribeText,
     evaluateCondition as evaluateScribeCondition
 } from './textProcessor';
+import { splitConditionSpans, type ConditionObserver } from './scribescript/boolean';
 import type { ScribeScopes } from './scribescript/scopes';
 import { EngineContext } from './mechanics/types';
 import { parseAndApplyEffects } from './mechanics/effectParser';
@@ -173,79 +174,31 @@ export class GameEngine implements EngineContext {
      * Wrapper for `textProcessor.evaluateCondition()`.
      * Handles splitting implicit "AND" conditions (comma-separated strings).
      */
-    public evaluateCondition(expression: string | undefined, contextOverride?: { qid: string, state: QualityState }): boolean {
+    public evaluateCondition(
+        expression: string | undefined,
+        contextOverride?: { qid: string, state: QualityState },
+        observe?: ConditionObserver,
+    ): boolean {
         if (!expression) return true;
-        let parts: string[] = [];
-        let buffer = "";
-        let depth = 0;
-        let inQuote = false;
-        let quoteChar = '';
-
-        for (let i = 0; i < expression.length; i++) {
-            const char = expression[i];
-            
-            if (inQuote) {
-                buffer += char;
-                if (char === quoteChar) inQuote = false;
-            } else {
-                if (char === '"' || char === "'") {
-                    inQuote = true;
-                    quoteChar = char;
-                    buffer += char;
-                } else if (char === '{' || char === '[') {
-                    depth++;
-                    buffer += char;
-                } else if (char === '}' || char === ']') {
-                    if (depth > 0) depth--;
-                    buffer += char;
-                } else if (char === ',' && depth === 0) {
-                    parts.push(buffer.trim());
-                    buffer = "";
-                } else {
-                    buffer += char;
-                }
-            }
-        }
-        if (buffer.trim()) parts.push(buffer.trim());
+        const parts = splitConditionSpans(expression);
+        const run = (part: string, offset: number) => evaluateScribeCondition(
+            part, this.getEffectiveQualitiesProxy(), this.worldContent.qualities,
+            contextOverride || null, this.resolutionRoll, this.tempAliases,
+            this.errors, undefined, 0, this.scopes,
+            observe && ((node, passed) => observe({ ...node, start: node.start + offset, end: node.end + offset }, passed)),
+        );
         if (parts.length <= 1) {
-            if (this._logger && expression) {
-                this._logger(expression, 'COND');
-            }
-            return evaluateScribeCondition(
-                expression, 
-                this.getEffectiveQualitiesProxy(),
-                this.worldContent.qualities, 
-                contextOverride || null,
-                this.resolutionRoll, 
-                this.tempAliases,
-                this.errors,
-                undefined,
-                0,
-                this.scopes
-            );
+            this._logger?.(expression, 'COND');
+            return run(expression, 0);
         }
-        for (const part of parts) {
+        for (const { start, end } of parts) {
+            const raw = expression.slice(start, end);
+            const part = raw.trim();
             if (!part) continue;
-            const result = evaluateScribeCondition(
-                part, 
-                this.getEffectiveQualitiesProxy(),
-                this.worldContent.qualities, 
-                contextOverride || null,
-                this.resolutionRoll, 
-                this.tempAliases,
-                this.errors,
-                undefined,
-                0,
-                this.scopes
-            );
-            
-            if (this._logger) {
-                this._logger(`[Implicit AND] Checking: "${part}" -> ${result}`, 'COND');
-            }
-
+            const result = run(part, start + raw.length - raw.trimStart().length);
+            this._logger?.(`[Implicit AND] Checking: "${part}" -> ${result}`, 'COND');
             if (!result) return false;
         }
-
         return true;
     }
 
@@ -553,8 +506,8 @@ export class GameEngine implements EngineContext {
     }
 
     /** Parses and executes an effects string, such as `$gold++, $xp += 10`. */
-    public applyEffects(effectsString: string): void {
-        parseAndApplyEffects(this, effectsString);
+    public applyEffects(effectsString: string, afterStep?: (command: string) => void): void {
+        parseAndApplyEffects(this, effectsString, afterStep);
     }
 
     /** Internal logging helper for the Playtest debugger. */
