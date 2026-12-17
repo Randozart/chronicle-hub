@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import ScribeBlocks from '@/components/admin/ScribeBlocks';
+import blocksStyles from './ScribeBlocks.module.css';
 import SparkleIcon from '@/components/icons/SparkleIcon';
 import ScribeAssistant from '@/components/admin/ScribeAssistant';
 import dynamic from 'next/dynamic';
@@ -234,9 +235,9 @@ export default function SmartArea({
                 ) : <div />}
                 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', marginLeft: 'auto' }}>
-                    {enableBlocks && <div role="group" aria-label="ScribeScript view" style={{ display: 'flex', gap: '0.2rem' }}>
-                        <button className="btn-secondary" type="button" aria-pressed={!showBlocks} onClick={() => setShowBlocks(false)}>Source</button>
-                        <button className="btn-secondary" type="button" aria-pressed={showBlocks} onClick={() => {
+                    {enableBlocks && <div role="group" aria-label="ScribeScript view" className={blocksStyles.viewSwitch}>
+                        <button type="button" aria-pressed={!showBlocks} onClick={() => setShowBlocks(false)}>Source</button>
+                        <button type="button" aria-pressed={showBlocks} onClick={() => {
                             setShowPreview(false);
                             setShowBlocks(true);
                             setOpenedBlocks(true);

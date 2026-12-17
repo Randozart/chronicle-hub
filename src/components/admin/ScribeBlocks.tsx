@@ -1,6 +1,8 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
+import FormattedText from '@/components/FormattedText';
+import { formatProse, markdownFormats, proseSelection } from '@/engine/scribescript/editorProse';
 import type { QualityDefinition } from '@/engine/models';
 import { createPreviewEngine } from './scribePreviewState';
 import ScribeRuleBlocks from './ScribeRuleBlocks';
@@ -32,17 +34,52 @@ export default function ScribeBlocks({ mode = 'text', ...props }: Props) {
 
 function TextBlocks({ value, onChange, qualityDefs, insertedOffset, contextQualityId }: Props) {
     const qualityOptionsId = useId();
+    const proseEditor = useRef<HTMLTextAreaElement>(null);
     const blocks = useMemo(() => projectTextBlocks(value), [value]);
     const [selected, setSelected] = useState<{ offset: number; insertion: number | null } | null>(null);
     const [inputs, setInputs] = useState('{}');
     const [scopes, setScopes] = useState('{}');
     const [preview, setPreview] = useState<{ source: string; input: string; scopes: string; output: string; trace: string[]; errors: string[] }>();
     const offset = selected?.insertion === insertedOffset ? selected.offset : insertedOffset;
-    const block = blocks.find(part => part.start === offset && part.kind !== 'prose');
+    const block = blocks.find(part => part.start === offset);
     const fragment = block ? value.slice(block.start, block.end) : '';
     const lookup = block?.kind === 'lookup' ? lookupParts(fragment) : undefined;
     const arms = block?.kind === 'conditional' ? editableArms(fragment) : [];
     const nested = block?.kind === 'source' ? projectTextBlocks(fragment.slice(1, -1)).filter(part => part.kind === 'lookup') : [];
+
+    const selectBlock = (offset: number) => setSelected({ offset, insertion: insertedOffset });
+    const editProse = (offset: number) => {
+        selectBlock(offset);
+        requestAnimationFrame(() => proseEditor.current?.focus());
+    };
+    const add = (kind: 'paragraph' | 'lookup' | 'conditional' | 'script') => {
+        const quality = qualityDefs.find(def => /^[A-Za-z0-9_]+$/.test(def.id))?.id ?? 'quality_id';
+        const templates = {
+            paragraph: 'New paragraph',
+            lookup: `{$${quality}}`,
+            conditional: `{ $${quality} >= 1 : Shown when true | Otherwise }`,
+            script: '{ // ScribeScript }',
+        };
+        const editor = proseEditor.current;
+        const cursor = block?.kind === 'prose' && editor && kind !== 'paragraph'
+            ? block.start + proseSelection(fragment, editor.selectionEnd, editor.selectionEnd).end
+            : block?.end ?? value.length;
+        const isParagraph = kind === 'paragraph';
+        const prefix = isParagraph && cursor > 0 && !/\n\n$/.test(value.slice(0, cursor)) ? '\n\n'
+            : cursor === value.length && cursor && !/\s$/.test(value) ? ' ' : '';
+        const suffix = isParagraph && cursor < value.length && !/^\n\n/.test(value.slice(cursor)) ? '\n\n' : '';
+        onChange(replaceBlockSpan(value, { start: cursor, end: cursor }, prefix + templates[kind] + suffix));
+        const start = isParagraph ? blocks.find(part => part.kind === 'prose' && part.end === cursor)?.start
+            ?? (block?.kind === 'prose' ? block.start : cursor) : cursor + prefix.length;
+        selectBlock(start);
+        if (isParagraph) requestAnimationFrame(() => {
+            const field = proseEditor.current;
+            if (!field) return;
+            const relative = value.slice(start, cursor).replace(/\r\n?/g, '\n').length + prefix.length;
+            field.focus();
+            field.setSelectionRange(relative, relative + templates.paragraph.length);
+        });
+    };
 
     const run = (source: string) => {
         const trace: string[] = [];
@@ -62,21 +99,56 @@ function TextBlocks({ value, onChange, qualityDefs, insertedOffset, contextQuali
 
     return (
         <div className={styles.root}>
+            <div className={styles.authorToolbar} role="group" aria-label="Add block">
+                <button type="button" className={styles.chip} onClick={() => add('paragraph')}>+ Paragraph</button>
+                <button type="button" className={styles.chip} onClick={() => add('lookup')}>+ Quality</button>
+                <button type="button" className={styles.chip} onClick={() => add('conditional')}>+ Conditional</button>
+                <button type="button" className={styles.chip} onClick={() => add('script')}>+ ScribeScript</button>
+            </div>
             <div className={styles.prose} aria-label="Storylet text blocks">
                 {blocks.map(part => {
                     const text = value.slice(part.start, part.end);
-                    return part.kind === 'prose' ? <span key={part.start}>{text}</span> : (
+                    return part.kind === 'prose' ? (
+                        <button key={part.start} type="button" className={styles.proseBlock} aria-pressed={part === block}
+                            onClick={() => editProse(part.start)}>{text.trim() ? text : 'Space'}</button>
+                    ) : (
                         <button key={part.start} type="button" className={styles.chip} title={text}
                             aria-pressed={part === block}
-                            onClick={() => setSelected({ offset: part.start, insertion: insertedOffset })}>
+                            onClick={() => selectBlock(part.start)}>
                             {displayLabel(text, part)}
                         </button>
                     );
                 })}
-                {blocks.length === 0 && <span>Write prose in Source or insert an expression with Logic.</span>}
+                {blocks.length === 0 && <span>Add a paragraph or a ScribeScript block to start.</span>}
             </div>
 
-            {block && (
+            {block?.kind === 'prose' && <fieldset className={styles.panel}>
+                <legend>Edit prose</legend>
+                <div className={styles.authorToolbar} role="group" aria-label="Markdown formatting">
+                    {markdownFormats.map(format => <button key={format} type="button" className={styles.chip} onClick={() => {
+                        const field = proseEditor.current;
+                        if (!field) return;
+                        const selection = proseSelection(fragment, field.selectionStart, field.selectionEnd);
+                        const next = formatProse(value, { start: block.start + selection.start, end: block.start + selection.end }, format);
+                        onChange(replaceBlockSpan(value, { start: block.start + selection.start, end: block.start + selection.end }, next));
+                        const cursor = field.selectionStart + next.replace(/\r\n?/g, '\n').length;
+                        requestAnimationFrame(() => {
+                            proseEditor.current?.focus();
+                            proseEditor.current?.setSelectionRange(cursor, cursor);
+                        });
+                    }}>{format}</button>)}
+                </div>
+                <label className={styles.field}>Paragraph text
+                    <textarea ref={proseEditor} value={fragment} rows={5}
+                        onChange={event => {
+                            const updated = event.target.value;
+                            const newline = fragment.includes('\r\n') && !/(^|[^\r])\n/.test(fragment) ? '\r\n' : '\n';
+                            onChange(replaceBlockSpan(value, block, updated.replace(/\n/g, newline)));
+                        }} />
+                </label>
+            </fieldset>}
+
+            {block && block.kind !== 'prose' && (
                 <fieldset className={styles.panel}>
                     <legend>{displayLabel(fragment, block)}</legend>
                     {lookup && <div className={styles.row}>
@@ -165,25 +237,31 @@ function TextBlocks({ value, onChange, qualityDefs, insertedOffset, contextQuali
                         </button>;
                     })}
                     {block.kind !== 'source' && <code className={styles.source}>{fragment}</code>}
+                    <div className={styles.row}>
+                        <button type="button" className={styles.chip} onClick={() => {
+                            onChange(replaceBlockSpan(value, block, ''));
+                            selectBlock(-1);
+                        }}>Remove block</button>
+                    </div>
                 </fieldset>
             )}
 
-            <fieldset className={styles.panel}>
-                <legend>Preview state</legend>
+            <details className={styles.panel}>
+                <summary>Preview text</summary>
                 <ScribePreviewInputs input={inputs} setInput={setInputs} scopes={scopes} setScopes={setScopes} example={example} />
                 <button type="button" className={styles.chip} onClick={() => setInputs(example)}>Use example state</button>
                 <div className={styles.row}>
                     <button type="button" className={styles.chip} onClick={() => run(value)}>Preview full text</button>
-                    {block && <button type="button" className={styles.chip} onClick={() => run(fragment)}>Preview selected block</button>}
+                    {block && block.kind !== 'prose' && <button type="button" className={styles.chip} onClick={() => run(fragment)}>Preview selected block</button>}
                 </div>
                 {preview && preview.source === value && preview.input === inputs && preview.scopes === scopes && <div aria-live="polite">
-                    <pre className={styles.source}>{preview.output || '(Empty)'}</pre>
+                    <div className={styles.rendered}>{preview.output ? <FormattedText text={preview.output} /> : '(Empty)'}</div>
                     {preview.errors.map((error, index) => <p role="alert" key={index}>{error}</p>)}
                     {preview.trace.length > 0 && <details open><summary>Evaluation trace</summary>
                         <pre className={styles.source}>{preview.trace.join('\n')}</pre>
                     </details>}
                 </div>}
-            </fieldset>
+            </details>
         </div>
     );
 }
